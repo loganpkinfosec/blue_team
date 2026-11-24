@@ -1,0 +1,6 @@
+$r1 = "C:\\Users\\muham\\source\\repos\\loup\\Debug\\loup.pdb"#Example 1;5 
+$r2 = "Currenc?Dispenser1"#example 2 ;9
+$r3 = {C7 41 41 ?? 41 41 ??}# example again; 2
+$r4 = {C7 44 24 08 00 00 00 00 C7 44 24 04 17 05 00 00 89 04 24 E8}# example o;4
+$r5 = {89 4C 24 08 C7 44 24 04 2E 01 00 00 89 04 24 E8}#ex;1
+$r6 = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"#EICAR File;1

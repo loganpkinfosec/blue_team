@@ -1,0 +1,10 @@
+pull rullsets
+enforce rulsets for rule in rules
+
+TCP and UDP:
+	get starting offset of layer 7
+	gen len of layer 7 
+
+ICMP:
+	get data offset of L3 for ICMP
+

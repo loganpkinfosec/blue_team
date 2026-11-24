@@ -1,0 +1,14 @@
+# Secrets / private keys
+*.key
+key.pem
+rule_sets/test_api.py
+
+# Build outputs
+a.out
+ids/ids
+ids/ahocorasick-c/ahocorasick
+
+# Python / editor junk
+__pycache__/
+*.pyc
+*.swp
