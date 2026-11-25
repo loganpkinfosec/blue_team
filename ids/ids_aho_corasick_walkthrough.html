@@ -1,0 +1,1299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+</head>
+<body>
+<title>IDS Aho-Corasick Walkthrough</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: same system as the ahocorasick.c walkthrough. Masthead -> explorer card (4 stages of ac_build/scan as tabs, a state strip, trie beside narration + C, then the live S[] memory) -> reference sections, one 1180px column */
+:root{
+  --bg:#ECEFF3;
+  --surface:#FFFFFF;
+  --surface-2:#F5F7FA;
+  --ink:#111821;
+  --muted:#556275;
+  --faint:#8994A4;
+  --line:#D3D9E1;
+  --edge:#353F4D;
+  --accent:#1E53DC;
+  --accent-ink:#FFFFFF;
+  --accent-tint:#E1E9FF;
+  --fail:#BF540E;
+  --fail-tint:#FCEADB;
+  --dict:#7A3FD0;
+  --dict-tint:#EFE6FD;
+  --match:#0A7D46;
+  --match-tint:#D8F1E3;
+  --warn:#B1251D;
+  --warn-tint:#FCE3E0;
+  --hl:#9A6700;
+  --hl-tint:#FFF1C7;
+  --code-bg:#F6F8FA;
+  --code-hl:#E1E9FF;
+  --syn-kw:#7339B8;
+  --syn-ty:#0D6A88;
+  --syn-str:#965800;
+  --syn-com:#8994A4;
+  --dot:#D6DCE4;
+  --f-display:"Space Grotesk","Segoe UI",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans","Segoe UI",system-ui,-apple-system,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --r:12px;
+  --tw:24px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0D1116; --surface:#151A21; --surface-2:#1A2029; --ink:#E4E9EF; --muted:#9AA6B5; --faint:#6C7888; --line:#29313C; --edge:#AAB5C4;
+    --accent:#7DA3FF; --accent-ink:#0D1116; --accent-tint:#1C2944; --fail:#FF9B5C; --fail-tint:#3A2416; --dict:#C3A1FF; --dict-tint:#2A1F40;
+    --match:#4FD495; --match-tint:#123224; --warn:#FF8A80; --warn-tint:#3C1C1A; --hl:#F2C14E; --hl-tint:#3A2F12;
+    --code-bg:#10151B; --code-hl:#1D2A45; --syn-kw:#C89DFF; --syn-ty:#5EC8E5; --syn-str:#E8B866; --syn-com:#6C7888; --dot:#222A34;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0D1116; --surface:#151A21; --surface-2:#1A2029; --ink:#E4E9EF; --muted:#9AA6B5; --faint:#6C7888; --line:#29313C; --edge:#AAB5C4;
+  --accent:#7DA3FF; --accent-ink:#0D1116; --accent-tint:#1C2944; --fail:#FF9B5C; --fail-tint:#3A2416; --dict:#C3A1FF; --dict-tint:#2A1F40;
+  --match:#4FD495; --match-tint:#123224; --warn:#FF8A80; --warn-tint:#3C1C1A; --hl:#F2C14E; --hl-tint:#3A2F12;
+  --code-bg:#10151B; --code-hl:#1D2A45; --syn-kw:#C89DFF; --syn-ty:#5EC8E5; --syn-str:#E8B866; --syn-com:#6C7888; --dot:#222A34;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--f-body);padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));padding-block:32px 64px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:32px}
+h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance;letter-spacing:-.015em;line-height:1.15}
+h1{font-size:clamp(28px,4.4vw,42px);font-weight:600}
+h2{font-size:22px;font-weight:600}
+h3{font-size:16px;font-weight:600}
+p{margin:0}
+code{font-family:var(--f-mono);font-size:.88em}
+code,pre,.dg text,.tile,.mt,.chain,.bytes,.formula,.nm{font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.eyebrow{font:500 12px/1.2 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.mast{display:flex;flex-direction:column;gap:12px}
+.lede{max-width:74ch;color:var(--muted);font-size:16px}
+.lede b{color:var(--ink);font-weight:600}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+.section{display:flex;flex-direction:column;gap:14px}
+.section > .intro{max-width:74ch;color:var(--muted)}
+.section > .intro b{color:var(--ink);font-weight:600}
+
+/* ---------- explorer ---------- */
+.explorer{display:flex;flex-direction:column;overflow:hidden}
+.cfg{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;padding:14px 18px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+.presets{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.presets .lbl,.field-lbl{font:500 11px/1 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:13px;cursor:pointer}
+.chip:hover{border-color:var(--accent)}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.inputs{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;flex:1 1 420px;min-width:0}
+.inputs label{display:flex;flex-direction:column;gap:5px;min-width:0}
+.inputs label.w{flex:1 1 180px}
+.inputs label.t{flex:2 1 220px}
+.inputs input{font:14px var(--f-mono);padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);width:100%;min-width:0}
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 12px;font-size:13.5px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn:hover:not(:disabled){border-color:var(--accent)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn svg{width:14px;height:14px;fill:currentColor}
+.cfg-err{flex-basis:100%;color:var(--warn);font-size:13.5px}
+
+.stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
+.stage{position:relative;display:flex;flex-direction:column;gap:3px;text-align:left;padding:14px 18px 16px;border:0;background:transparent;cursor:pointer;border-right:1px solid var(--line)}
+.stage:last-child{border-right:0}
+.stage:hover{background:var(--surface-2)}
+.stage .num{font:600 12px/1 var(--f-mono);color:var(--muted)}
+.stage .ttl{font:600 16px/1.2 var(--f-display)}
+.stage .fn{font:12px/1.3 var(--f-mono);color:var(--muted);overflow-wrap:anywhere}
+.stage .prog{position:absolute;left:0;right:0;bottom:0;height:3px;background:transparent}
+.stage .prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+.stage[aria-selected="true"]{background:var(--accent-tint)}
+.stage[aria-selected="true"] .num{color:var(--accent)}
+
+.strip{position:relative;padding:12px 18px;border-bottom:1px solid var(--line);overflow-x:auto;min-height:96px;display:flex;flex-direction:column;gap:8px}
+.strip-label{font:500 11px/1 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);display:flex;gap:12px;flex-wrap:wrap}
+.strip-label span{text-transform:none;letter-spacing:0;color:var(--faint)}
+.tile{display:grid;place-items:center;min-width:var(--tw);height:30px;padding:0 4px;font:500 14px/1 var(--f-mono);border:1px solid var(--line);background:var(--surface-2);border-radius:5px;transition:background .2s,color .2s,border-color .2s}
+.tile.done{color:var(--faint)}
+.tile.cur{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.tile.wc{color:var(--muted);background:repeating-linear-gradient(135deg,var(--surface-2) 0 4px,var(--line) 4px 5px)}
+.tile.atom{border-color:var(--accent);background:var(--accent-tint);color:var(--accent);font-weight:700}
+.tile.dim{opacity:.4}
+.tile.atomhl{box-shadow:inset 0 0 0 2px var(--accent)}
+.tile.bad{background:var(--warn-tint);border-color:var(--warn);color:var(--warn)}
+.words{display:flex;flex-wrap:wrap;gap:8px}
+.wgroup{display:inline-flex;align-items:flex-start;gap:3px;padding:5px 8px 4px 6px;border:1px solid transparent;border-radius:8px}
+.wgroup .widx{font:11px/30px var(--f-mono);color:var(--muted);margin-right:4px}
+.wgroup .ainfo{font:11px/30px var(--f-mono);color:var(--accent);margin-left:6px;white-space:nowrap}
+.wgroup.active{border-color:var(--accent);background:var(--accent-tint)}
+.wgroup.active .tile:not(.atom):not(.cur){background:var(--surface)}
+.wgroup.active .tile.wc{background:repeating-linear-gradient(135deg,var(--surface) 0 4px,var(--line) 4px 5px)}
+.wgroup.pending{opacity:.55}
+.rc{display:flex;flex-direction:column;align-items:center;gap:2px}
+.rc .sub{font:10px/12px var(--f-mono);color:var(--faint);min-height:12px;font-variant-numeric:tabular-nums}
+.rc .sub.on{color:var(--accent);font-weight:700}
+.queue{display:flex;flex-wrap:nowrap;gap:4px}
+.queue .tile{padding:0 8px;height:auto;min-height:38px;display:flex;flex-direction:column;justify-content:center;gap:1px;white-space:nowrap}
+.queue .tile small{font-size:10px;color:var(--faint);font-weight:500}
+.queue .tile.cur small{color:var(--accent-ink);opacity:.8}
+.queue .tile.wait{background:var(--surface)}
+.tgrid{display:grid;gap:3px 2px;width:max-content}
+.tidx{font:10px/1 var(--f-mono);color:var(--faint);text-align:center}
+.tgrid .tile{min-width:0;width:var(--tw);padding:0}
+.bar{height:20px;display:flex;align-items:center;justify-content:center;border-radius:4px;background:var(--match-tint);border:1px solid var(--match);color:var(--match);font:600 11px/1 var(--f-mono);white-space:nowrap;overflow:hidden;padding:0 3px}
+.bar.miss{background:var(--warn-tint);border:1px dashed var(--warn);color:var(--warn)}
+.bar.skip{background:var(--surface-2);border:1px dashed var(--faint);color:var(--muted)}
+.bar.new{animation:pop .4s ease-out}
+
+.xgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+.diag-col{display:flex;flex-direction:column;border-right:1px solid var(--line);min-width:0}
+.diagram{flex:1;overflow-x:auto;padding:22px 10px 18px;background-color:var(--surface-2);background-image:radial-gradient(var(--dot) 1.2px, transparent 1.3px);background-size:20px 20px;display:flex;align-items:center}
+.diagram svg{display:block;margin:0 auto;width:100%;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;padding:12px 18px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend svg{width:30px;height:16px;flex:none}
+.legend .hint{flex-basis:100%;color:var(--faint)}
+.viewtog{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.viewtog .lbl{font:500 11px/1 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-right:4px}
+.side-col{display:flex;flex-direction:column;gap:14px;padding:16px 18px 18px;min-width:0}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.controls .spacer{flex:1}
+.controls input[type=range]{flex:1 1 100%;accent-color:var(--accent);margin:2px 0 0}
+.counter{font:12px var(--f-mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.narr{min-height:9.5em;padding:14px 16px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.narr .ns{font:500 11px/1.2 var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.narr p{font-size:15px;line-height:1.6}
+b.nm{font-family:var(--f-mono);font-weight:600;font-size:.92em;white-space:nowrap}
+.code-wrap{display:flex;flex-direction:column;gap:6px;min-width:0}
+.code-title{font:500 12px/1.2 var(--f-mono);color:var(--muted)}
+pre.code{margin:0;padding:10px 0;background:var(--code-bg);border:1px solid var(--line);border-radius:10px;overflow-x:auto;font:12px/1.65 var(--f-mono)}
+pre.code .ln{display:block;padding:0 14px;white-space:pre;min-width:max-content;transition:background .15s}
+pre.code .ln.on{background:var(--code-hl);box-shadow:inset 3px 0 0 var(--accent)}
+.c-kw{color:var(--syn-kw)} .c-ty{color:var(--syn-ty)} .c-str{color:var(--syn-str)} .c-num{color:var(--syn-str)} .c-com{color:var(--syn-com);font-style:italic}
+
+/* ---------- live memory ---------- */
+.memp{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:18px;padding:16px 18px 18px;border-top:1px solid var(--line)}
+.memcol{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mem-title{font:500 11px/1.3 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
+.mem-title span{text-transform:none;letter-spacing:0;color:var(--faint)}
+.tbl-x{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table.mt{border-collapse:collapse;width:100%;font:12.5px/1.3 var(--f-mono);font-variant-numeric:tabular-nums}
+table.mt th{font-weight:500;color:var(--muted);text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);background:var(--surface-2);white-space:nowrap}
+table.mt td{text-align:right;padding:5px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.mt .l{text-align:left}
+table.mt tr:last-child td{border-bottom:0}
+table.mt td.neg{color:var(--faint)}
+table.mt td.str{color:var(--muted)}
+table.mt td.empty{white-space:normal;color:var(--muted);font-family:var(--f-body);font-size:13.5px;padding:12px}
+table.mt tr.cur td{background:var(--accent-tint)}
+table.mt td.chg{background:var(--hl-tint);color:var(--hl);font-weight:700;animation:flash .7s ease-out}
+.mem-note{font-size:12.5px;color:var(--faint)}
+.dtab-line{font:12px/1.6 var(--f-mono);color:var(--muted);overflow-wrap:anywhere}
+.dtab-line.chg{color:var(--hl)}
+@keyframes flash{from{box-shadow:inset 0 0 0 2px var(--hl)}to{box-shadow:inset 0 0 0 2px transparent}}
+
+/* ---------- SVG trie ---------- */
+.dg text{font-family:var(--f-mono)}
+.dg .te line,.dg .se line{stroke:var(--edge);stroke-width:1.4;transition:stroke .2s,stroke-width .2s}
+.dg .te .lc{fill:var(--surface);stroke:var(--line);stroke-width:1}
+.dg .te .lt{font-size:11px;font-weight:700;fill:var(--ink)}
+.dg .se{display:none}
+.dg.stored .te{display:none}
+.dg.stored .se{display:inline}
+.dg .se.sib line{stroke-dasharray:6 3}
+.dg .se .st{font-size:9.5px;fill:var(--muted)}
+.dg .te.ghost,.dg .se.ghost{opacity:.18}
+.dg .te.ghost line{stroke-dasharray:3 3}
+.dg .te.is-on line,.dg .se.is-on line{stroke:var(--accent);stroke-width:2.8}
+.dg .te.is-on .lc{stroke:var(--accent);fill:var(--accent-tint)}
+.dg .fl{fill:none;stroke:var(--fail);stroke-width:1.5;stroke-dasharray:5 4;opacity:0;transition:opacity .25s}
+.dg .fl.on{opacity:.85}
+.dg .fl.on.root{opacity:.28}
+.dg .fl.is-on{opacity:1;stroke-width:2.8;animation:march .7s linear infinite}
+.dg .dl{fill:none;stroke:var(--dict);stroke-width:1.8;stroke-dasharray:1.5 4;stroke-linecap:round;opacity:0;transition:opacity .25s}
+.dg .dl.on{opacity:.95}
+.dg .dl.is-on{opacity:1;stroke-width:3.2;animation:march .7s linear infinite}
+.dg .n{cursor:pointer;transition:opacity .25s}
+.dg .n .body{fill:var(--surface);stroke:var(--edge);stroke-width:1.4;transition:fill .2s,stroke .2s}
+.dg .n .inner{fill:none;stroke:var(--edge);stroke-width:1.2;opacity:0}
+.dg .n .halo{fill:none;stroke:var(--accent);stroke-width:7;opacity:0}
+.dg .n .sel{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:2 3;opacity:0}
+.dg .n .lab{font-size:13px;font-weight:500;fill:var(--ink)}
+.dg .n.rootn .lab{font-style:italic;fill:var(--muted)}
+.dg .n .sid rect{fill:var(--surface);stroke:var(--faint);stroke-width:1}
+.dg .n .sid text{font-size:9.5px;font-weight:700;fill:var(--muted)}
+.dg .n .bdg rect{fill:var(--edge)}
+.dg .n .bdg text{font-size:9.5px;font-weight:700;fill:var(--surface)}
+.dg .n .bdg{opacity:0}
+.dg .n.word .inner,.dg .n.word .bdg{opacity:1}
+.dg .n.ghost{opacity:.18}
+.dg .n.ghost .body{stroke-dasharray:3 3}
+.dg .n.ghost .sid{opacity:0}
+.dg .n.is-sel .sel{opacity:1}
+.dg .n.is-parent .body{stroke:var(--ink);stroke-width:2.6}
+.dg .n.is-current .body{fill:var(--accent-tint);stroke:var(--accent);stroke-width:2.6}
+.dg .n.is-current .inner{stroke:var(--accent)}
+.dg .n.is-current .halo{opacity:.2}
+.dg .n.is-walk .body{stroke:var(--accent);stroke-dasharray:4 3}
+.dg .n.is-probe .body{fill:var(--fail-tint);stroke:var(--fail);stroke-width:2.4;stroke-dasharray:5 3}
+.dg .n.is-match .body{fill:var(--match-tint);stroke:var(--match);stroke-width:2.6;stroke-dasharray:none}
+.dg .n.is-match .inner{stroke:var(--match)}
+.dg .n.is-match .halo{stroke:var(--match);opacity:.25}
+.dg .n.is-miss .body{fill:var(--warn-tint);stroke:var(--warn);stroke-width:2.6;stroke-dasharray:5 3}
+.dg .n.is-new{animation:pop .45s ease-out;transform-box:fill-box;transform-origin:center}
+@keyframes march{to{stroke-dashoffset:-18}}
+@keyframes pop{0%{transform:scale(.6);opacity:.2}70%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+
+/* ---------- anatomy ---------- */
+.anat{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:28px;padding:22px}
+.anat-head{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.anat-head .big{font:600 22px/1.2 var(--f-display)}
+.anat-head .big code{font-size:.9em}
+.fields{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.frow{display:grid;grid-template-columns:70px 56px minmax(0,1fr);gap:12px;align-items:baseline;padding:9px 14px;border-bottom:1px solid var(--line)}
+.frow:last-child{border-bottom:0}
+.frow .fname{font:500 13px var(--f-mono);color:var(--muted)}
+.frow .fval{font:700 14px var(--f-mono)}
+.frow .fnote{font-size:13px;color:var(--muted)}
+.chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font:12.5px var(--f-mono);margin-bottom:16px}
+.chain .cl{color:var(--muted);font-size:11px}
+.chain .cn{border:1px solid var(--edge);border-radius:999px;padding:3px 9px;background:var(--surface)}
+.chain .cnull{color:var(--faint)}
+.chain .arr{color:var(--faint)}
+.bytes{display:grid;grid-template-columns:30px repeat(16,minmax(0,1fr));gap:2px;max-width:460px;font:10px/1 var(--f-mono)}
+.bytes .h{color:var(--faint);display:grid;place-items:center;height:16px}
+.bytes .b{aspect-ratio:1;border-radius:2px;background:var(--surface-2);border:1px solid var(--line);display:grid;place-items:center;font-size:9.5px;font-weight:700}
+.bytes .b.asc{background:var(--surface)}
+.bytes .b.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.bytes-cap{font-size:13px;color:var(--muted);margin-top:10px;max-width:460px}
+.sub-h{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+
+/* ---------- mapping ---------- */
+.tbl-wrap{overflow-x:auto}
+table.map{width:100%;border-collapse:collapse;font-size:14px}
+table.map th{text-align:left;font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:12px 16px;border-bottom:1px solid var(--line)}
+table.map td{padding:11px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+table.map td:nth-child(1),table.map td:nth-child(2){white-space:nowrap}
+table.map td:nth-child(3){color:var(--muted);min-width:280px}
+table.map tr:last-child td{border-bottom:0}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid var(--line)}
+.stat{padding:16px 18px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px;min-width:0}
+.stat:last-child{border-right:0}
+.stat .k{font:500 11px/1.2 var(--f-mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.stat .v{font:600 24px/1.1 var(--f-display);font-variant-numeric:tabular-nums}
+.stat .v.bad{color:var(--warn)}
+.stat .v.good{color:var(--match)}
+.stat .d{font-size:13px;color:var(--muted)}
+
+/* ---------- start formula ---------- */
+.fcard{padding:22px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.formula{display:grid;grid-template-columns:62px repeat(6,var(--tw));gap:4px 3px;align-items:center;width:max-content}
+.formula .rl{font:11px var(--f-mono);color:var(--muted)}
+.formula .ix{font:10px/1 var(--f-mono);color:var(--faint);text-align:center}
+.formula .brk{height:16px;border:2px solid var(--accent);border-bottom:0;border-radius:4px 4px 0 0;font:600 10px/12px var(--f-mono);color:var(--accent);text-align:center}
+.formula .tile{width:var(--tw);min-width:0;padding:0}
+.eq{font:14px/1.7 var(--f-mono);padding:12px 14px;border-radius:10px;background:var(--code-bg);border:1px solid var(--line);margin-top:14px;overflow-x:auto;white-space:nowrap}
+.checks{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
+.checks li{max-width:62ch}
+.fcard p{max-width:62ch}
+.fcard .dim{color:var(--muted);font-size:14px}
+
+@media (max-width: 920px){
+  .xgrid{grid-template-columns:minmax(0,1fr)}
+  .diag-col{border-right:0;border-bottom:1px solid var(--line)}
+  .memp{grid-template-columns:minmax(0,1fr)}
+  .anat{grid-template-columns:minmax(0,1fr)}
+  .fcard{grid-template-columns:minmax(0,1fr)}
+  .stages{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stage:nth-child(2){border-right:0}
+  .stage:nth-child(-n+2){border-bottom:1px solid var(--line)}
+}
+@media (max-width: 620px){
+  .stages{grid-template-columns:minmax(0,1fr)}
+  .stage{border-right:0;border-bottom:1px solid var(--line);padding:10px 16px 12px}
+  .stage:last-child{border-bottom:0}
+  .stage .fn{display:none}
+  .stats{grid-template-columns:minmax(0,1fr)}
+  .stat{border-right:0;border-bottom:1px solid var(--line)}
+  .stat:last-child{border-bottom:0}
+  .frow{grid-template-columns:60px 48px minmax(0,1fr);gap:8px}
+  .cfg,.strip,.side-col,.legend,.memp{padding-left:14px;padding-right:14px}
+}
+@media (prefers-reduced-motion: reduce){
+  .dg .fl.is-on,.dg .dl.is-on,.dg .n.is-new,.bar.new,table.mt td.chg{animation:none}
+  *{transition:none!important}
+}
+</style>
+
+<div class="wrap">
+  <header class="mast">
+    <div class="eyebrow">ids_speedtest.c · engine 2 · learning walkthrough</div>
+    <h1>How the IDS Aho-Corasick engine works</h1>
+    <p class="lede">It is the same algorithm as your <code>ahocorasick.c</code>: a trie, failure links, and one pass over the bytes. Three things are new. Wildcard rules work by putting only each rule’s longest run of fixed bytes, its <b>atom</b>, in the trie and confirming every atom hit with <code>rule_matches_here()</code>. States are <b>numbered slots in one array</b> instead of malloc’d nodes. And every state gets a <b>dict link</b> and an <b>output list</b>, so collecting matches never stops early and never overwrites a rule.</p>
+  </header>
+
+  <section class="card explorer" id="explorer" aria-label="Interactive walkthrough">
+    <form class="cfg" id="cfg" autocomplete="off">
+      <div class="presets" id="presets"><span class="lbl">Examples</span></div>
+      <div class="inputs">
+        <label class="w"><span class="field-lbl">Rules (comma-separated, ? = any byte)</span><input id="in-rules" type="text" spellcheck="false"></label>
+        <label class="t"><span class="field-lbl">TCP payload</span><input id="in-text" type="text" spellcheck="false"></label>
+        <button class="btn primary" type="submit">Rebuild</button>
+      </div>
+      <div class="cfg-err" id="cfg-err" role="alert" hidden></div>
+    </form>
+
+    <div class="stages" role="tablist" id="stages"></div>
+    <div class="strip" id="strip"></div>
+
+    <div class="xgrid">
+      <div class="diag-col">
+        <div class="diagram" id="diagram"></div>
+        <div class="legend">
+          <div class="viewtog" id="viewtog"><span class="lbl">Edges</span><button type="button" class="chip" data-view="tree" aria-pressed="true">Trie</button><button type="button" class="chip" data-view="stored" aria-pressed="false">As stored (fchild / nsib)</button></div>
+          <span><svg viewBox="0 0 30 16"><line x1="2" y1="8" x2="28" y2="8" style="stroke:var(--edge);stroke-width:1.6"/></svg>child edge</span>
+          <span><svg viewBox="0 0 30 16"><line x1="2" y1="8" x2="22" y2="8" style="stroke:var(--fail);stroke-width:1.6;stroke-dasharray:4 3"/><path d="M21 4 L28 8 L21 12 z" style="fill:var(--fail)"/></svg>fail</span>
+          <span><svg viewBox="0 0 30 16"><line x1="3" y1="8" x2="21" y2="8" style="stroke:var(--dict);stroke-width:2;stroke-dasharray:1.5 4;stroke-linecap:round"/><path d="M21 4 L28 8 L21 12 z" style="fill:var(--dict)"/></svg>dict</span>
+          <span><svg viewBox="0 0 30 16"><rect x="2" y="1" width="26" height="14" rx="7" style="fill:var(--surface);stroke:var(--edge);stroke-width:1.3"/><rect x="5" y="4" width="20" height="8" rx="4" style="fill:none;stroke:var(--edge);stroke-width:1.1"/></svg>an atom ends here (out ≥ 0)</span>
+          <span><svg viewBox="0 0 30 16"><rect x="2" y="1" width="26" height="14" rx="7" style="fill:var(--accent-tint);stroke:var(--accent);stroke-width:2"/></svg>current</span>
+          <span><svg viewBox="0 0 30 16"><rect x="2" y="1" width="26" height="14" rx="7" style="fill:var(--fail-tint);stroke:var(--fail);stroke-width:2;stroke-dasharray:4 2"/></svg>being checked</span>
+          <span><svg viewBox="0 0 30 16"><rect x="2" y="1" width="26" height="14" rx="7" style="fill:var(--match-tint);stroke:var(--match);stroke-width:2"/></svg>rule confirmed</span>
+          <span><svg viewBox="0 0 30 16"><rect x="2" y="1" width="26" height="14" rx="7" style="fill:var(--warn-tint);stroke:var(--warn);stroke-width:2;stroke-dasharray:4 2"/></svg>confirm failed</span>
+          <span class="hint" id="sel-hint">The small number on each state is its index in S[]. Tap a state to inspect it in “Inside one state” below.</span>
+        </div>
+      </div>
+      <div class="side-col">
+        <div class="controls">
+          <button class="btn" id="b-restart" type="button" title="Back to step 1"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg>Restart</button>
+          <button class="btn" id="b-prev" type="button" title="Previous step (←)"><svg viewBox="0 0 16 16"><path d="M11 2v12L3 8z"/></svg>Back</button>
+          <button class="btn primary" id="b-play" type="button" title="Play (space)"><svg viewBox="0 0 16 16" id="play-ico"><path d="M4 2v12l10-6z"/></svg><span id="play-txt">Play</span></button>
+          <button class="btn" id="b-next" type="button" title="Next step (→)">Next<svg viewBox="0 0 16 16"><path d="M5 2v12l8-6z"/></svg></button>
+          <span class="spacer"></span>
+          <span class="counter" id="counter"></span>
+          <input type="range" id="scrub" min="0" max="1" value="0" aria-label="Scrub through steps">
+        </div>
+        <div class="narr" id="narr" aria-live="polite"></div>
+        <div class="code-wrap">
+          <div class="code-title" id="code-title"></div>
+          <pre class="code" id="code"></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="memp">
+      <div class="memcol">
+        <div class="mem-title">Memory: S[] <span id="mem-sub"></span></div>
+        <div class="tbl-x"><table class="mt" id="mt-states"></table></div>
+        <div class="dtab-line" id="dtab-line"></div>
+        <div class="mem-note">* The string is shown to help you read the table. The struct doesn’t store it.</div>
+      </div>
+      <div class="memcol">
+        <div class="mem-title">Per-rule arrays <span>indexed by rule number r</span></div>
+        <div class="tbl-x"><table class="mt" id="mt-rules"></table></div>
+        <div class="mem-note">– means not written yet (malloc’d memory holds garbage until then).</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="anatomy">
+    <h2>Inside one state</h2>
+    <p class="intro">Each state is one <code>ac_state</code>: six ints and a byte, <b>28 bytes</b> (checked with <code>sizeof</code>). Your <code>ac_node</code> was 2,072 bytes, almost all of it the 256 child pointers. The values here are the finished ones, after all of <code>ac_build()</code>.</p>
+    <div class="card anat">
+      <div>
+        <div class="anat-head"><span class="eyebrow">Selected state</span><span class="big" id="anat-name"></span></div>
+        <div class="fields" id="anat-fields"></div>
+      </div>
+      <div>
+        <div class="sub-h">How ac_child() finds a child here</div>
+        <div class="chain" id="anat-chain"></div>
+        <div id="anat-dense"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="mapping">
+    <h2>Your ac_node next to this ac_state</h2>
+    <p class="intro">Each piece of <code>ahocorasick.c</code> has a counterpart here. Most of the changes save memory, and two of them fix the match-collection problems you saw last time.</p>
+    <div class="card">
+      <div class="tbl-wrap"><table class="map">
+        <thead><tr><th>ahocorasick.c</th><th>ids_speedtest.c</th><th>What changed and why</th></tr></thead>
+        <tbody>
+          <tr><td><code>ac_node *</code> from malloc</td><td><code>int</code> index into <code>S[]</code></td><td>All states live in one array. A link is a 4-byte number instead of an 8-byte pointer, and states built together sit together in memory.</td></tr>
+          <tr><td><code>NULL</code></td><td><code>-1</code></td><td>Means “no child”, “no rule” or “no table”. 0 can’t be used for that because 0 is a real state, the root.</td></tr>
+          <tr><td><code>child[256]</code></td><td><code>fchild</code> + <code>nsib</code>, plus a <code>dtab</code> row for wide states</td><td>Most states have one child, so a 256-slot array is nearly all NULL. A list costs two ints. The root and any state with more than 4 children get a full 256-int row so lookups stay one read.</td></tr>
+          <tr><td>the slot number</td><td><code>ch</code></td><td>In <code>child[256]</code> the byte was the array index. A list has to store which byte each child is for.</td></tr>
+          <tr><td><code>failure</code>, NULL at the root</td><td><code>fail</code>, 0 at the root</td><td>The root pointing at itself would have looped forever in your code. Here it’s safe, because <code>dtab[0]</code> answers every byte, so <code>ac_child(0, c)</code> never returns -1 and every failure walk stops at the root.</td></tr>
+          <tr><td><code>end_of_word</code> + <code>index</code></td><td><code>out</code> + <code>out_next[]</code></td><td>A linked list of rules per state. Two rules with the same atom are both kept. In your code the second <code>index =</code> overwrote the first.</td></tr>
+          <tr><td>(none)</td><td><code>dict</code></td><td>Jumps to the next state on the failure chain where an atom ends. This fixes the loop that stopped at the first non-word, and it skips the states in between.</td></tr>
+          <tr><td>BFS queue with <code>front</code>/<code>rear</code></td><td><code>for (s = 0; s &lt; nstates; s++)</code></td><td>States were numbered level by level while inserting, so walking the array in order already is breadth-first.</td></tr>
+        </tbody>
+      </table></div>
+      <div class="stats">
+        <div class="stat"><span class="k">Your yararules.txt</span><span class="v">647,867</span><span class="d">states for 20,336 rules (measured with <code>ids_speedtest -a</code>)</span></div>
+        <div class="stat"><span class="k">As ac_node</span><span class="v bad">1.34 GB</span><span class="d">647,867 × 2,072 bytes</span></div>
+        <div class="stat"><span class="k">As ac_state + dtab</span><span class="v good">≈ 19 MB</span><span class="d">647,867 × 28 bytes, plus 1,005 wide states × 1 KB</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="start">
+    <h2>From an atom hit to a confirmed rule</h2>
+    <p class="intro">The trie only says “an atom ended at byte <code>i</code>”. Three numbers turn that into the place where the whole rule would start, and <code>rule_matches_here()</code> checks the rule there, wildcards and all.</p>
+    <div class="card fcard">
+      <div>
+        <div class="formula" aria-label="Rule ?she lined up under the payload">
+          <span class="rl">i</span><span class="ix">11</span><span class="ix">12</span><span class="ix">13</span><span class="ix">14</span><span class="ix">15</span><span class="ix"></span>
+          <span class="rl">payload</span><span class="tile done">x</span><span class="tile">␣</span><span class="tile">s</span><span class="tile">h</span><span class="tile cur">e</span><span></span>
+          <span class="rl">rule r3</span><span></span><span class="tile wc">?</span><span class="tile atom">s</span><span class="tile atom">h</span><span class="tile atom">e</span><span></span>
+          <span class="rl"></span><span></span><span class="ix">byte 0</span><span class="brk" style="grid-column:4 / span 3;border-top:0;border-bottom:2px solid var(--accent);border-radius:0 0 4px 4px">off 1 · len 3</span>
+        </div>
+        <div class="eq">start = i + 1 − atom_len − atom_off<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;= 15 + 1 − 3 − 1 = <b>12</b></div>
+        <p class="dim" style="margin-top:12px">From the “Wildcard rules” example: r3 is <code>"?she"</code>. Its atom “she” sits 1 byte into the rule, so when the trie finishes “she” at i = 15, the rule itself began at 12.</p>
+      </div>
+      <div>
+        <ol class="checks">
+          <li><code>start &lt; 0</code>: the rule would begin before the payload. Skip. (r3 hits this at the very first “she”, which has nothing in front of it.)</li>
+          <li><code>start + len &gt; plen</code>: the rule would run off the end. Skip.</li>
+          <li><code>stamp[r] == p</code>: this rule already matched in this packet. Skip, so each rule is reported once per packet.</li>
+          <li>Otherwise <code>rule_matches_here()</code> compares every byte, letting <code>0x3F</code> match anything. Only now is it a real hit.</li>
+        </ol>
+        <p class="dim" style="margin-top:14px">A short atom is a candidate far more often. r2 <code>"e?x"</code> has a 1-byte atom, so every <code>e</code> in the payload runs a confirm. That’s why the program reports “rules with atoms &lt; 4 bytes”: 53 of your rules.</p>
+        <p class="dim" style="margin-top:10px">A rule with no fixed bytes at all (all <code>??</code>) has no atom. It goes in <code>wild[]</code> and matches any payload at least as long as it is, without touching the trie.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+'use strict';
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const WC = 0x3F;
+const chr = c => String.fromCharCode(c);
+const vis = c => c === ' ' ? '␣' : c;
+const vs = s => s.replace(/ /g, '␣');
+const NS = 'http://www.w3.org/2000/svg';
+function E(tag, attrs, parent){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const PRESETS = [
+  {id:'wild',   label:'Wildcard rules',          rules:['she','hers','e?x','?she'], text:'she hers e x she'},
+  {id:'old',    label:'Your ahocorasick.c example', rules:['he','she','his','hers'], text:'she looked at this example'},
+  {id:'missed', label:'The missed-match case',   rules:['abc','b'], text:'abc'},
+  {id:'wide',   label:'A wide state (dtab)',     rules:['ha','he','hi','ho','hu','oh'], text:'uh oh hi'}
+];
+
+/* ---------- C source shown beside the diagram (from ids_speedtest.c) ---------- */
+const AC_CHILD = [
+  'static inline int ac_child(int s, int c){',
+  '    if (S[s].dense >= 0){ return dtab[S[s].dense][c]; }',
+  '    for (int u = S[s].fchild; u >= 0; u = S[u].nsib){ if (S[u].ch == c){ return u; } }',
+  '    return -1;',
+  '}',
+  ''
+];
+const CODE = {
+  atoms: {title:'ac_build(), part 1: one atom per rule', lines:[
+    'long total = 1;',
+    'int maxlen = 0;',
+    'for (int r = 0; r < nrules; r++){          // atom = longest run without a 0x3F wildcard',
+    '    int best = 0, best_off = 0, run = 0;',
+    '    for (int b = 0; b < rules[r].len; b++){',
+    '        run = rules[r].pointer[b] != QUESTION_MARK_HEX ? run + 1 : 0;',
+    '        if (run > best){ best = run; best_off = b - run + 1; }',
+    '    }',
+    '    atom_off[r] = best_off;',
+    '    atom_len[r] = best;',
+    '    total += best;',
+    '    if (best > maxlen){ maxlen = best; }',
+    '    if (best == 0){ wild[nwild++] = r; }',
+    '}'
+  ]},
+  build: {title:'ac_build(), part 2: insert atoms, output lists, dense rows', lines:[
+    'S[0] = (ac_state){-1, -1, 0, 0, -1, -1, 0};   // the root',
+    'nstates = 1;',
+    'for (int d = 0; d < maxlen; d++){',
+    '    for (int r = 0; r < nrules; r++){',
+    '        if (atom_len[r] <= d){ continue; }',
+    '        int s = cur[r], c = rules[r].pointer[atom_off[r] + d], u = -1;',
+    '        for (int v = S[s].fchild; v >= 0; v = S[v].nsib){ if (S[v].ch == c){ u = v; break; } }',
+    '        if (u < 0){',
+    '            u = nstates++;',
+    '            S[u] = (ac_state){-1, S[s].fchild, 0, 0, -1, -1, (unsigned char)c};',
+    '            S[s].fchild = u;',
+    '            nkids[s]++;',
+    '        }',
+    '        cur[r] = u;',
+    '    }',
+    '}',
+    'for (int r = 0; r < nrules; r++){',
+    '    if (atom_len[r] > 0){ out_next[r] = S[cur[r]].out; S[cur[r]].out = r; }',
+    '}',
+    '/* (count the wide states, malloc dtab) */',
+    'for (int s = 0; s < nstates; s++){',
+    '    if (s == 0 || nkids[s] > 4){',
+    '        int d = ndense++;',
+    '        for (int c = 0; c < 256; c++){ dtab[d][c] = -1; }',
+    '        for (int u = S[s].fchild; u >= 0; u = S[u].nsib){ dtab[d][S[u].ch] = u; }',
+    '        S[s].dense = d;',
+    '    }',
+    '}',
+    'for (int c = 0; c < 256; c++){ if (dtab[0][c] < 0){ dtab[0][c] = 0; } } // the root never fails'
+  ]},
+  links: {title:'ac_child()  +  ac_build(), part 3: fail and dict', lines: AC_CHILD.concat([
+    '// failure links: states are in BFS order, so a parent is always done before its children',
+    'for (int s = 0; s < nstates; s++){',
+    '    for (int u = S[s].fchild; u >= 0; u = S[u].nsib){',
+    '        if (s == 0){ S[u].fail = 0; continue; }',
+    '        int f = S[s].fail, g;',
+    '        while ((g = ac_child(f, S[u].ch)) < 0){ f = S[f].fail; }',
+    '        S[u].fail = g;',
+    '    }',
+    '}',
+    'for (int s = 1; s < nstates; s++){',
+    '    int f = S[s].fail;',
+    '    S[s].dict = S[f].out >= 0 ? f : S[f].dict;',
+    '}'
+  ])},
+  scan: {title:'ac_child()  +  scan_aho_corasick(), one packet', lines: AC_CHILD.concat([
+    '/* data = TCP payload, plen = its length, p = packet number */',
+    'for (int w = 0; w < nwild; w++){ if (rules[wild[w]].len <= plen){ add_hit(out, p, wild[w]); } }',
+    'int s = 0;',
+    'for (long long i = 0; i < plen; i++){',
+    '    int g;',
+    '    while ((g = ac_child(s, data[i])) < 0){ s = S[s].fail; }',
+    '    s = g;',
+    '    for (int t = S[s].out >= 0 ? s : S[s].dict; t; t = S[t].dict){       // every atom ending here',
+    '        for (int r = S[t].out; r >= 0; r = out_next[r]){',
+    '            long long start = i + 1 - atom_len[r] - atom_off[r];   // where the whole rule would start',
+    '            short len = rules[r].len;',
+    '            if (start < 0 || start + len > plen || stamp[r] == p){ continue; }',
+    '            if (rule_matches_here(data + start, rules[r].pointer, len)){',
+    '                stamp[r] = p;                                     // once per rule per packet',
+    '                add_hit(out, p, r);',
+    '            }',
+    '        }',
+    '    }',
+    '}'
+  ])}
+};
+const TOK = /(\/\*.*?\*\/|\/\/.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(if|else|while|for|return|int|void|const|unsigned|char|sizeof|continue|break|static|inline|long|short)\b|\b(ac_state|NULL|QUESTION_MARK_HEX)\b|\b(\d+)\b/g;
+function hl(line){
+  let out = '', last = 0;
+  line.replace(TOK, (m, com, str, kw, ty, num, off) => {
+    out += esc(line.slice(last, off));
+    const cls = com ? 'c-com' : str ? 'c-str' : kw ? 'c-kw' : ty ? 'c-ty' : 'c-num';
+    out += '<span class="' + cls + '">' + esc(m) + '</span>';
+    last = off + m.length; return m;
+  });
+  return out + esc(line.slice(last));
+}
+
+/* ---------- model: mirrors ids_speedtest.c step by step ---------- */
+function buildModel(rules, text){
+  const R = rules.map(s => Array.from(s, ch => ch.charCodeAt(0)));
+  const nr = R.length, data = Array.from(text, ch => ch.charCodeAt(0)), plen = data.length;
+  const ST = [], info = [], nkids = [], dtab = [], dinfo = [];
+  const atomOff = Array(nr).fill(null), atomLen = Array(nr).fill(null), runs = [];
+  const outNext = Array(nr).fill(null), stamp = Array(nr).fill(null);
+  const wild = [], failOrder = [], dictOrder = [], hits = [];
+  const path = R.map(() => []);
+  const nm = id => '<b class="nm">S[' + id + '] ' + (id === 0 ? 'root' : '“' + esc(vs(info[id].str)) + '”') + '</b>';
+  const rn = r => '<b class="nm">r' + r + '</b>';
+  const rq = r => '<code>"' + esc(vs(rules[r])) + '"</code>';
+  const q = c => '\'' + esc(vis(chr(c))) + '\'';
+  const cc = c => '<code>' + q(c) + '</code>';
+  const snap = () => ({
+    S: ST.map(o => Object.assign({}, o)),
+    atomOff: atomOff.slice(), atomLen: atomLen.slice(), outNext: outNext.slice(), stamp: stamp.slice(),
+    dt: dinfo.map(x => ({d:x.d, s:x.s, ent:x.ent, def:x.def})),
+    failCount: failOrder.length, dictCount: dictOrder.length, hcount: hits.length
+  });
+  const mk = arr => o => { arr.push(Object.assign({mem: snap(), chg: []}, o)); };
+  const kids = s => { const k = []; for (let u = ST[s].fchild; u >= 0; u = ST[u].nsib) k.push(u); return k; };
+  const outList = s => { const l = []; for (let r = ST[s].out; r >= 0; r = outNext[r]) l.push(r); return l; };
+  const acChild = (s, c) => {
+    if (ST[s].dense >= 0) return {g: dtab[ST[s].dense][c], dense: true, walked: []};
+    const walked = [];
+    for (let u = ST[s].fchild; u >= 0; u = ST[u].nsib){ walked.push(u); if (ST[u].ch === c) return {g:u, dense:false, walked}; }
+    return {g:-1, dense:false, walked};
+  };
+  const acL = res => res.dense ? [2] : res.g < 0 ? [3, 4] : [3];
+  const acTxt = (s, c, res) => {
+    const call = '<code>ac_child(' + s + ', ' + q(c) + ')</code>';
+    if (res.dense) return call + ' reads the table: <code>dtab[' + ST[s].dense + '][' + q(c) + ']</code> = ' + res.g;
+    if (!res.walked.length) return call + ' returns -1 at once: S[' + s + '] has no children';
+    return call + ' walks S[' + s + ']’s list (' + res.walked.map(v => 'S[' + v + '] ' + cc(ST[v].ch)).join(' → ') + ') and returns ' + res.g;
+  };
+
+  /* ===== phase 1: atoms ===== */
+  const A = [], fa = mk(A);
+  fa({ar:-1, lines:[3], msg:'The trie can only follow exact bytes. A <code>?</code> in a rule (byte 0x3F) means “any byte”, and no single edge can stand for that. So before building anything, <code>ac_build()</code> picks one piece of each rule to put in the trie: its longest run of real bytes, the <b>atom</b>. Whenever an atom turns up in the payload, the full rule is checked there later.'});
+  let total = 1, maxlen = 0;
+  for (let r = 0; r < nr; r++){
+    let best = 0, bestOff = 0, run = 0; const rr = [];
+    for (let b = 0; b < R[r].length; b++){
+      run = R[r][b] !== WC ? run + 1 : 0; rr.push(run);
+      if (run > best){ best = run; bestOff = b - run + 1; }
+    }
+    runs[r] = rr; atomOff[r] = bestOff; atomLen[r] = best; total += best; if (best > maxlen) maxlen = best;
+    if (best === 0) wild.push(r);
+    const hasWc = R[r].includes(WC);
+    const tie = best > 0 && rr.filter(v => v === best).length > 1;
+    let msg;
+    if (best === 0) msg = rn(r) + ' ' + rq(r) + ' is all wildcards, so <code>run</code> never gets above 0 and <code>atom_len = 0</code>. There is nothing to put in the trie, so it goes into <code>wild[]</code>. It matches any payload at least ' + R[r].length + ' byte' + (R[r].length > 1 ? 's' : '') + ' long.';
+    else if (!hasWc) msg = rn(r) + ' ' + rq(r) + ' has no wildcard, so <code>run</code> just counts up (' + rr.join(' ') + ') and the whole rule is the atom: <code>atom_off = 0</code>, <code>atom_len = ' + best + '</code>.';
+    else {
+      const endB = bestOff + best - 1;
+      msg = rn(r) + ' ' + rq(r) + ': <code>run</code> counts real bytes and drops to 0 at each <code>?</code> (' + rr.join(' ') + '). The longest run is ' + best + ', ending at byte ' + endB + ', so <code>best_off = ' + endB + ' - ' + best + ' + 1 = ' + bestOff + '</code>. The atom is “' + esc(vs(rules[r].substr(bestOff, best))) + '”: <code>atom_off = ' + bestOff + '</code>, <code>atom_len = ' + best + '</code>.';
+      if (tie) msg += ' Two runs tie at ' + best + '; <code>run &gt; best</code> only replaces on a strictly longer run, so the first one wins.';
+    }
+    fa({ar:r, lines: best === 0 ? [5, 6, 7, 9, 10, 13] : [5, 6, 7, 9, 10], chg:['R.' + r + '.atomOff', 'R.' + r + '.atomLen'], msg});
+  }
+  fa({ar:nr, lines:[11, 12], msg:'Every rule has an atom' + (wild.length ? ' (or is in <code>wild[]</code>)' : '') + '. <code>total = 1 + ' + atomLen.join(' + ') + ' = ' + total + '</code> is the most states the trie could need, if no two atoms shared a prefix, so <code>S[]</code> is malloc’d with that many slots. <code>maxlen = ' + maxlen + '</code> is the deepest the trie will get.'});
+
+  /* ===== phase 2: build ===== */
+  const B = [], fb = mk(B);
+  ST.push({ch:0, fchild:-1, nsib:-1, fail:0, dict:0, out:-1, dense:-1}); info.push({str:'', parent:-1, depth:0}); nkids.push(0);
+  fb({cur:0, bd:-1, br:-1, lines:[1, 2], chg:['S.0.*'], msg:'<code>S</code> is one array with room for ' + total + ' states. Nothing else is malloc’d per state, and a state is just its index. <code>S[0]</code> is the root: <code>fchild = -1</code> (no children yet), <code>nsib = -1</code>, <code>fail = 0</code>, <code>dict = 0</code>, <code>out = -1</code> (no rule), <code>dense = -1</code> (no table). Where <code>ahocorasick.c</code> used NULL, this code uses -1.'});
+  const cur = Array(nr).fill(0);
+  let rootWalkNoted = false;
+  for (let d = 0; d < maxlen; d++){
+    let first = true;
+    for (let r = 0; r < nr; r++){
+      if (atomLen[r] <= d) continue;
+      const s = cur[r], c = R[r][atomOff[r] + d]; let u = -1; const walked = [];
+      for (let v = ST[s].fchild; v >= 0; v = ST[v].nsib){ walked.push(v); if (ST[v].ch === c){ u = v; break; } }
+      const made = u < 0, oldF = ST[s].fchild;
+      if (made){
+        u = ST.length;
+        ST.push({ch:c, fchild:-1, nsib:oldF, fail:0, dict:0, out:-1, dense:-1});
+        info.push({str: info[s].str + chr(c), parent:s, depth:d + 1}); nkids.push(0);
+        ST[s].fchild = u; nkids[s]++;
+      }
+      cur[r] = u; path[r][d] = u;
+      const atom = rules[r].substr(atomOff[r], atomLen[r]);
+      let msg = first ? (d === 0
+        ? '<b>Depth 0.</b> Atoms go in one depth at a time across all rules: every atom’s 1st byte, then every 2nd byte, and so on. (<code>ahocorasick_insert()</code> did one whole word at a time.) '
+        : '<b>Depth ' + d + '.</b> ') : '';
+      msg += rn(r) + ' needs ' + cc(c) + ' (byte ' + (d + 1) + ' of its atom “' + esc(vs(atom)) + '”) under ' + nm(s) + '. ';
+      const who = s === 0 ? 'the root' : 'S[' + s + ']';
+      const walkTxt = walked.length ? 'Walk ' + who + '’s child list: ' + walked.map(v => 'S[' + v + '] ' + cc(ST[v].ch)).join(' → ') : who.charAt(0).toUpperCase() + who.slice(1) + ' has no children yet (<code>fchild = -1</code>)';
+      msg += made
+        ? walkTxt + (walked.length ? ', no ' + cc(c) + '. ' : '. ') + 'So <code>u = nstates++</code> = ' + u + '. ' + nm(u) + ' gets <code>nsib = ' + oldF + '</code> (the old first child) and becomes the new <code>fchild</code> of S[' + s + '].'
+        : walkTxt + ': found it. ' + rn(r) + ' shares ' + nm(u) + ' with an earlier atom, so nothing is created.';
+      if (s === 0 && walked.length && !rootWalkNoted){ msg += ' (Even the root uses its list here: its lookup table isn’t built until the end.)'; rootWalkNoted = true; }
+      fb({cur:u, parent:s, edge:u, isNew: made ? u : null, walked, bd:d, br:r, lines: made ? [6, 7, 8, 9, 10, 11, 12] : [6, 7, 14], chg: made ? ['S.' + u + '.*', 'S.' + s + '.fchild'] : [], msg});
+      first = false;
+    }
+  }
+  const byDepth = {};
+  info.forEach((x, id) => { if (id) (byDepth[x.depth] = byDepth[x.depth] || []).push(id); });
+  const rangeTxt = ids => ids.length === 1 ? 'S[' + ids[0] + ']' : 'S[' + ids[0] + '–' + ids[ids.length - 1] + ']';
+  const groups = Object.keys(byDepth).map(dd => 'depth ' + dd + ' is ' + rangeTxt(byDepth[dd])).join(', ');
+  fb({cur:null, bd:Infinity, lines:[3], msg: ST.length > 1
+    ? 'All atoms are in: <code>nstates = ' + ST.length + '</code> of the ' + total + ' slots' + (ST.length < total ? ' (atoms that share a prefix share states)' : '') + '. Because of the depth-by-depth order, the numbers go level by level: ' + groups + '. The shallow states, which nearly every payload byte touches, sit next to each other in memory.'
+    : 'No rule has an atom, so the trie is just the root.'});
+  for (let r = 0; r < nr; r++){
+    if (!(atomLen[r] > 0)) continue;
+    const t = cur[r], prev = ST[t].out;
+    outNext[r] = prev; ST[t].out = r;
+    const list = outList(t);
+    fb({cur:t, bd:Infinity, lines:[17, 18], chg:['R.' + r + '.outNext', 'S.' + t + '.out'], msg: prev < 0
+      ? 'Now record where each atom ends. ' + rn(r) + '’s atom ends at ' + nm(t) + ': <code>out_next[' + r + '] = S[' + t + '].out</code>, which is -1, then <code>S[' + t + '].out = ' + r + '</code>. In <code>ahocorasick.c</code> terms that’s <code>end_of_word = 1, index = ' + r + '</code>.'
+      : rn(r) + '’s atom also ends at ' + nm(t) + '. <code>out_next[' + r + '] = S[' + t + '].out</code>, which is ' + prev + ', then <code>S[' + t + '].out = ' + r + '</code>. The state now holds a list, ' + list.map(x => 'r' + x).join(' → ') + '. In <code>ahocorasick.c</code>, the second <code>index =</code> would have overwritten the first.'});
+  }
+  for (let s = 0; s < ST.length; s++){
+    if (s === 0 || nkids[s] > 4){
+      const d = dtab.length, row = Array(256).fill(-1), ks = kids(s);
+      ks.forEach(u => { row[ST[u].ch] = u; });
+      dtab.push(row); ST[s].dense = d;
+      const ent = ks.map(u => [ST[u].ch, u]).sort((a, b) => a[0] - b[0]);
+      dinfo.push({d, s, ent, def:-1});
+      const entTxt = ent.map(e => cc(e[0]) + '→' + e[1]).join(', ');
+      fb({cur:s, bd:Infinity, lines:[21, 22, 23, 24, 25, 26], chg:['S.' + s + '.dense', 'dtab'], msg: s === 0
+        ? 'Now the lookup tables. The root always gets one (<code>s == 0</code>): <code>dtab[0]</code> is 256 ints, -1 everywhere except its children' + (ent.length ? ' (' + entTxt + ')' : '') + '. Nearly every payload byte is looked up at or near the root, so it gets the one-read path.'
+        : nm(s) + ' has ' + nkids[s] + ' children, more than 4, so it gets a row too: <code>dtab[' + d + ']</code> (' + entTxt + '). <code>ac_child</code> on it is now one array read instead of a walk down ' + nkids[s] + ' list entries.'});
+    }
+  }
+  dtab[0] = dtab[0].map(v => v < 0 ? 0 : v); dinfo[0].def = 0;
+  fb({cur:0, bd:Infinity, lines:[29], chg:['dtab'], msg:'Last, every -1 left in <code>dtab[0]</code> becomes 0. Now <code>ac_child(0, c)</code> returns a state for every byte: a child, or the root itself. Nothing ever fails at the root, which is what lets every failure walk stop there. ' + (dtab.length > 1 ? '' : 'No other state here has more than 4 children, so they all keep their lists. ') + 'For your real 20,336 rules, 1,005 of the 647,867 states get a row.'});
+
+  /* ===== phase 3: links ===== */
+  const C = [], fc = mk(C);
+  fc({cur:null, sIdx:-1, lines:[7, 8], msg:'<code>ahocorasick.c</code> needed a queue for its breadth-first walk. Here the states are already numbered level by level, so the plain loop <code>s = 0, 1, 2 …</code> visits them in BFS order: the array is the queue. Every parent is finished before its children, and every failure target (always shallower) is finished too.'});
+  for (let s = 0; s < ST.length; s++){
+    const ks = kids(s);
+    if (!ks.length){ fc({cur:s, sIdx:s, lines:[8, 9], msg:nm(s) + ' has no children (<code>fchild = -1</code>), so the inner loop doesn’t run.'}); continue; }
+    for (const u of ks){
+      const c = ST[u].ch;
+      if (s === 0){
+        ST[u].fail = 0; failOrder.push(u);
+        fc({cur:u, parent:0, edge:u, failHl:u, sIdx:0, lines:[9, 10], chg:['S.' + u + '.fail'], msg:nm(u) + ' hangs off the root. A one-byte string has no shorter suffix to fall back to, so <code>fail = 0</code>, the root.'});
+        continue;
+      }
+      let f = ST[s].fail;
+      fc({cur:u, parent:s, edge:u, probe:f, failHl:s, sIdx:s, lines:[9, 11], msg:'Child ' + nm(u) + ' (via ' + cc(c) + '). Start from the parent’s failure link, <code>f = S[' + s + '].fail</code> = ' + f + ', and ask whether ' + nm(f) + ' has a ' + cc(c) + ' child.'});
+      let res;
+      while ((res = acChild(f, c)).g < 0){
+        const nf = ST[f].fail;
+        fc({cur:u, parent:s, probe:nf, failHl:f, sIdx:s, lines:[12].concat(acL(res)), msg:acTxt(f, c, res) + '. No ' + cc(c) + ' child there, so <code>f = S[' + f + '].fail</code> = ' + nf + ' and ask again.'});
+        f = nf;
+      }
+      ST[u].fail = res.g; failOrder.push(u);
+      fc({cur:u, parent:s, probe:f, failHl:u, sIdx:s, lines:[12, 13].concat(acL(res)), chg:['S.' + u + '.fail'], msg: acTxt(f, c, res) + '. ' + (res.g === 0
+        ? 'The root has no ' + cc(c) + ' child, so its table says 0. <code>fail = 0</code>: no proper suffix of “' + esc(vs(info[u].str)) + '” is in the trie.'
+        : 'So <code>S[' + u + '].fail = ' + res.g + '</code>: “' + esc(vs(info[res.g].str)) + '” is the longest proper suffix of “' + esc(vs(info[u].str)) + '” that is also a state.')});
+    }
+  }
+  fc({cur:null, sIdx:ST.length, pass:'dict', lines:[16], msg:'Second pass: <code>dict</code>. For each state it stores the nearest state on its failure chain where an atom ends, or 0 if there is none. The scan uses it to jump straight from one rule-carrying state to the next. Your <code>ahocorasick.c</code> had nothing like it.'});
+  for (let s = 1; s < ST.length; s++){
+    const f = ST[s].fail, via = ST[f].out >= 0;
+    ST[s].dict = via ? f : ST[f].dict; dictOrder.push(s);
+    const dd = ST[s].dict;
+    let msg = nm(s) + ': <code>f = fail</code> = ' + f + (f === 0 ? ' (the root)' : '') + '. ';
+    if (via) msg += 'An atom ends at S[' + f + '] (<code>out = ' + ST[f].out + '</code>), so <code>dict = ' + f + '</code>.';
+    else if (f === 0) msg += 'The root never has a rule, and its dict is 0. <code>dict = 0</code>.';
+    else msg += 'No atom ends there (<code>out = -1</code>), so copy its dict, <code>S[' + f + '].dict</code> = ' + ST[f].dict + '.' + (dd ? ' The scan will jump from here straight to ' + nm(dd) + ', skipping ' + nm(f) + '.' : ' No rule ends anywhere on this chain.');
+    if (s === 1 || (dictOrder.length === 1)) msg += ' (S[f] always has a smaller number than S[s], so its dict is already done.)';
+    if (dd && ST[s].out < 0) msg += ' Your <code>ahocorasick.c</code> loop stopped at once on a non-word state like this, so the rule at S[' + dd + '] was never reported.';
+    else if (dd && dd !== f) msg += ' Your <code>ahocorasick.c</code> loop stopped at S[' + f + '] (not a word) and never reached S[' + dd + '].';
+    fc({cur:s, probe:f, failHl:s, dictHl:s, sIdx:s, pass:'dict', lines:[16, 17, 18], chg:['S.' + s + '.dict'], msg});
+  }
+  fc({cur:null, sIdx:ST.length, pass:'dict', lines:[19], msg:'Done. Every state has its <code>fail</code> and <code>dict</code>, and <code>ac_build()</code> returns. In the real program this all happens once per rule refresh; the scan below runs for every packet.'});
+
+  /* ===== phase 4: scan ===== */
+  const D = [], fd = mk(D);
+  for (let r = 0; r < nr; r++) stamp[r] = -1;
+  fd({cur:0, pos:-1, lines:[9], chg: R.map((_, r) => 'R.' + r + '.stamp'), msg:'<code>data</code> is the TCP payload that <code>tcp_payload()</code> found, ' + plen + ' bytes here, and <code>stamp[]</code> was reset to -1. Start at the root, <code>s = 0</code>, and read each byte exactly once, left to right.'});
+  if (wild.length){
+    wild.forEach(w => { if (R[w].length <= plen) hits.push({r:w, start:0, len:R[w].length, wild:true}); });
+    fd({cur:0, pos:-1, lines:[8], msg:'First the wild rules, which have no fixed bytes at all: ' + wild.map(w => rn(w) + ' ' + rq(w) + (R[w].length <= plen ? ' matches' : ' is longer than the payload, so no match')).join('; ') + '. No trie needed.'});
+  }
+  let s = 0;
+  for (let i = 0; i < plen; i++){
+    const c = data[i]; let hopped = false, res;
+    while ((res = acChild(s, c)).g < 0){
+      const nf = ST[s].fail;
+      fd({cur:nf, failHl:s, pos:i, lines:[12].concat(acL(res)), msg:(hopped ? '' : '<code>data[' + i + ']</code> = ' + cc(c) + '. ') + acTxt(s, c, res) + '. Follow the failure link: <code>s = S[' + s + '].fail</code> = ' + nf + '.'});
+      s = nf; hopped = true;
+    }
+    const from = s; s = res.g;
+    const edge = (s !== 0 && info[s].parent === from) ? s : null;
+    let tail;
+    if (ST[s].out >= 0) tail = ' An atom ends here (<code>out = ' + ST[s].out + '</code>), so check its rules.';
+    else if (ST[s].dict) tail = ' No atom ends at this state itself, but <code>dict = ' + ST[s].dict + '</code> points to one where an atom does.';
+    else tail = ' <code>out = -1</code> and <code>dict = 0</code>: no atom ends here, nothing to check.';
+    const moveTxt = (from === 0 && s === 0)
+      ? cc(c) + ' doesn’t start any atom, and <code>dtab[0][' + q(c) + ']</code> = 0, so <code>s</code> stays at the root. The root never returns -1, so there is no failure walk.'
+      : acTxt(from, c, res) + '. Now <code>s = ' + s + '</code>, ' + nm(s) + '.';
+    fd({cur:s, edge, pos:i, lines:[12, 13].concat(acL(res)), msg:(hopped ? '' : '<code>data[' + i + ']</code> = ' + cc(c) + '. ') + moveTxt + tail});
+    let prevT = null;
+    for (let t = ST[s].out >= 0 ? s : ST[s].dict; t; t = ST[t].dict){
+      let firstR = true;
+      const dictSrc = t === s ? null : (prevT === null ? s : prevT);
+      for (let r = ST[t].out; r >= 0; r = outNext[r]){
+        const start = i + 1 - atomLen[r] - atomOff[r], len = R[r].length;
+        let result, mm = -1;
+        if (start < 0) result = 'neg';
+        else if (start + len > plen) result = 'end';
+        else if (stamp[r] === 0) result = 'stamped';
+        else {
+          for (let b = 0; b < len; b++){ if (R[r][b] !== WC && data[start + b] !== R[r][b]){ mm = b; break; } }
+          if (mm < 0){ stamp[r] = 0; hits.push({r, start, len}); result = 'hit'; } else result = 'fail';
+        }
+        const lead = firstR
+          ? (dictSrc === null ? '' : 'Follow <code>dict</code> from S[' + dictSrc + '] to ' + nm(t) + '. ')
+          : 'Next in S[' + t + ']’s list, via <code>out_next</code>: ' + rn(r) + '. ';
+        let msg = lead + 'The atom “' + esc(vs(rules[r].substr(atomOff[r], atomLen[r]))) + '” of ' + rn(r) + ' ' + rq(r) + ' ends at i = ' + i + ', so the rule would start at <code>' + i + ' + 1 - ' + atomLen[r] + ' - ' + atomOff[r] + '</code> = ' + start + '. ';
+        if (result === 'neg') msg += 'That’s before the payload begins, so skip it.';
+        else if (result === 'end') msg += '<code>start + len</code> = ' + (start + len) + ' is past <code>plen</code> = ' + plen + ': the rule would run off the end. Skip.';
+        else if (result === 'stamped') msg += '<code>stamp[' + r + '] == p</code>: ' + rn(r) + ' already matched in this packet. Skip it, since each rule is reported once per packet.';
+        else if (result === 'hit'){
+          const wcs = []; for (let b = 0; b < len; b++) if (R[r][b] === WC) wcs.push(cc(data[start + b]));
+          msg += '<code>rule_matches_here()</code> compares all ' + len + ' bytes' + (wcs.length ? ', and each <code>?</code> accepts whatever is there (' + wcs.join(', ') + ')' : '') + '. Match: <code>stamp[' + r + '] = p</code> and <code>add_hit</code>. <b>' + esc(vs(rules[r])) + ' found at ' + start + '.</b>';
+        } else msg += '<code>rule_matches_here()</code>: <code>data[' + (start + mm) + ']</code> is ' + cc(data[start + mm]) + ' but the rule wants ' + cc(R[r][mm]) + '. No match. The atom hit was only a candidate.';
+        fd({cur:s, hot:{id:t, kind: result === 'hit' ? 'match' : result === 'fail' ? 'miss' : 'probe'}, dictHl:dictSrc, pos:i,
+            cand:{r, start, len, result, aS:i - atomLen[r] + 1, aE:i, mmPos: mm >= 0 ? start + mm : -1},
+            lines:[14, 15, 16, 17, 18].concat(result === 'hit' ? [19, 20, 21] : result === 'fail' ? [19] : []),
+            chg: result === 'hit' ? ['R.' + r + '.stamp'] : [], msg});
+        firstR = false;
+      }
+      prevT = t;
+    }
+  }
+  const list = hits.map(h => rn(h.r) + ' at ' + h.start).join(', ');
+  fd({cur:s, pos:plen, lines:[10], msg:'End of the payload. ' + (hits.length ? hits.length + ' rule' + (hits.length > 1 ? 's' : '') + ' matched: ' + list + '.' : 'No rule matched.') + ' Each byte was read once, and <code>rule_matches_here()</code> only ran where an atom ended. <code>main()</code> checks this against <code>scan_per_rule()</code>, which tries every rule at every offset, and expects exactly the same hits.'});
+
+  return {rules, R, nr, text, data, plen, ST, info, nkids, dtab, dinfo, atomOff, atomLen, outNext, runs, path, wild, total, maxlen, failOrder, dictOrder, hits, kids, frames:{atoms:A, build:B, links:C, scan:D}};
+}
+
+/* ---------- layout + SVG ---------- */
+const H = 30, LEVEL = 86;
+let model, els = {}, phase = 'atoms', step = 0, playing = false, timer = null, selected = 1, view = 'tree';
+const ORDER = ['atoms', 'build', 'links', 'scan'];
+const PH = {
+  atoms:{num:'1', name:'Pick atoms', fn:'ac_build(): atom_off, atom_len'},
+  build:{num:'2', name:'Build the trie', fn:'ac_build(): S[], out, dtab'},
+  links:{num:'3', name:'Link the states', fn:'ac_build(): fail, dict'},
+  scan:{num:'4', name:'Scan the payload', fn:'scan_aho_corasick()'}
+};
+const pillW = id => Math.max(44, 18 + 7.9 * (id === 0 ? 4 : model.info[id].str.length));
+
+function layout(){
+  const n = model.ST.length, P = model.pos = [];
+  let maxW = 44; for (let id = 0; id < n; id++) maxW = Math.max(maxW, pillW(id));
+  const slot = Math.max(88, maxW + 28); let leaf = 0;
+  const place = id => {
+    const ks = model.kids(id); const p = P[id] = {x:0, y:model.info[id].depth * LEVEL, w:pillW(id)};
+    if (!ks.length){ p.x = leaf++ * slot; return; }
+    ks.forEach(place);
+    p.x = (P[ks[0]].x + P[ks[ks.length - 1]].x) / 2;
+  };
+  place(0);
+}
+function qpt(A, C, B, t){ const u = 1 - t; return {x:u*u*A.x + 2*u*t*C.x + t*t*B.x, y:u*u*A.y + 2*u*t*C.y + t*t*B.y}; }
+function rectT(ux, uy, w){ const a = Math.abs(ux) > 1e-6 ? (w / 2 + 3) / Math.abs(ux) : Infinity; const b = Math.abs(uy) > 1e-6 ? (H / 2 + 3) / Math.abs(uy) : Infinity; return Math.min(a, b); }
+function route(pairs, chosen){
+  const P = model.pos, out = {};
+  for (const pr of pairs){
+    const a = pr[0], b = pr[1], A = P[a], B = P[b];
+    const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1, px = -dy / L, py = dx / L;
+    let best = null;
+    for (const k of [0.18, -0.18, 0.28, -0.28, 0.4, -0.4, 0.55, -0.55, 0.7, -0.7]){
+      const C = {x:(A.x + B.x) / 2 + px * L * k, y:(A.y + B.y) / 2 + py * L * k};
+      let pen = Math.abs(k) * 6; const pts = [];
+      for (let t = 0.06; t <= 0.94; t += 0.04){
+        const p = qpt(A, C, B, t); pts.push(p);
+        P.forEach((o, id) => {
+          if (id === a || id === b) return;
+          if (Math.abs(p.x - o.x) < o.w / 2 + 10 && Math.abs(p.y - o.y) < H / 2 + 10) pen += 12;
+        });
+        for (const qq of chosen) for (const r of qq) if (Math.abs(p.x - r.x) < 7 && Math.abs(p.y - r.y) < 7) pen += 0.6;
+      }
+      if (!best || pen < best.pen) best = {pen, C, pts};
+    }
+    chosen.push(best.pts);
+    const C = best.C;
+    let ux = C.x - A.x, uy = C.y - A.y, ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+    let vx = B.x - C.x, vy = B.y - C.y, vl = Math.hypot(vx, vy) || 1; vx /= vl; vy /= vl;
+    const ta = rectT(ux, uy, A.w), tb = rectT(vx, vy, B.w) + 1;
+    const s = {x:A.x + ux * ta, y:A.y + uy * ta}, e = {x:B.x - vx * tb, y:B.y - vy * tb};
+    out[a] = {d:'M' + s.x.toFixed(1) + ',' + s.y.toFixed(1) + ' Q' + C.x.toFixed(1) + ',' + C.y.toFixed(1) + ' ' + e.x.toFixed(1) + ',' + e.y.toFixed(1), pts:best.pts};
+  }
+  return out;
+}
+function outListFinal(id){ const l = []; for (let r = model.ST[id].out; r >= 0; r = model.outNext[r]) l.push(r); return l; }
+
+function renderDiagram(){
+  layout();
+  const ST = model.ST, P = model.pos, n = ST.length;
+  const chosen = [];
+  const failPairs = [];
+  for (let u = 1; u < n; u++) failPairs.push([u, ST[u].fail]);
+  failPairs.sort((x, y) => (x[1] === 0 ? 0 : 1) - (y[1] === 0 ? 0 : 1) || x[0] - y[0]);
+  const fails = route(failPairs, chosen);
+  const dictPairs = [];
+  for (let u = 1; u < n; u++) if (ST[u].dict) dictPairs.push([u, ST[u].dict]);
+  const dicts = route(dictPairs, chosen);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const grow = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
+  P.forEach((p, id) => { grow(p.x - p.w / 2 - 10, p.y - H / 2 - 12); grow(p.x + p.w / 2 + 10 + 6 * outListFinal(id).join(',').length, p.y + H / 2); });
+  Object.values(fails).concat(Object.values(dicts)).forEach(c => c.pts.forEach(p => grow(p.x, p.y)));
+  const pad = 16; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+  const W = x1 - x0, Ht = y1 - y0;
+  const host = $('#diagram'); host.innerHTML = '';
+  const svg = E('svg', {viewBox:[x0, y0, W, Ht].map(v => v.toFixed(1)).join(' '), class:'dg' + (view === 'stored' ? ' stored' : ''), role:'img', 'aria-label':'Trie of the atoms with failure and dict links'}, host);
+  svg.style.maxWidth = Math.round(W * 1.25) + 'px';
+  svg.style.minWidth = Math.round(Math.min(W * 0.85, 560)) + 'px';
+  const defs = E('defs', {}, svg);
+  const marker = (id, col) => { const m = E('marker', {id, viewBox:'0 0 10 10', refX:'8.5', refY:'5', markerWidth:'9', markerHeight:'9', markerUnits:'userSpaceOnUse', orient:'auto'}, defs); E('path', {d:'M0,0 L10,5 L0,10 z', style:'fill:var(' + col + ')'}, m); };
+  marker('ahf', '--fail'); marker('ahd', '--dict'); marker('ahe', '--edge');
+  const gE = E('g', {}, svg), gS = E('g', {}, svg), gF = E('g', {}, svg), gD = E('g', {}, svg), gN = E('g', {}, svg);
+  els = {edges:{}, sedges:{}, fails:{}, dicts:{}, nodes:{}, gF, gD, svg};
+  for (let u = 1; u < n; u++){
+    const par = model.info[u].parent, p = P[par], c = P[u];
+    const g = E('g', {class:'te'}, gE);
+    const ax = p.x, ay = p.y + H / 2, bx = c.x, by = c.y - H / 2;
+    E('line', {x1:ax, y1:ay, x2:bx, y2:by}, g);
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+    E('circle', {class:'lc', cx:mx, cy:my, r:9}, g);
+    const t = E('text', {class:'lt', x:mx, y:my + 0.5, 'text-anchor':'middle', 'dominant-baseline':'central'}, g); t.textContent = vis(chr(ST[u].ch));
+    els.edges[u] = g;
+    // as stored: parent -> fchild, or previous sibling -> nsib
+    const sg = E('g', {class:'se'}, gS);
+    if (ST[par].fchild === u){
+      E('line', {x1:ax, y1:ay, x2:bx, y2:by - 3, 'marker-end':'url(#ahe)'}, sg);
+      const lt = E('text', {class:'st', x:(ax + bx) / 2 + 6, y:(ay + by) / 2, 'dominant-baseline':'central'}, sg); lt.textContent = 'fchild';
+    } else {
+      let v = -1; for (let w = ST[par].fchild; w >= 0; w = ST[w].nsib) if (ST[w].nsib === u){ v = w; break; }
+      const pv = P[v];
+      sg.classList.add('sib');
+      E('line', {x1:pv.x + pv.w / 2 + 2, y1:c.y, x2:c.x - c.w / 2 - 4, y2:c.y, 'marker-end':'url(#ahe)'}, sg);
+      const lt = E('text', {class:'st', x:(pv.x + pv.w / 2 + c.x - c.w / 2) / 2, y:c.y - 8, 'text-anchor':'middle'}, sg); lt.textContent = 'nsib';
+    }
+    els.sedges[u] = sg;
+  }
+  for (let u = 1; u < n; u++){
+    els.fails[u] = E('path', {class:'fl' + (ST[u].fail === 0 ? ' root' : ''), d:fails[u].d, 'marker-end':'url(#ahf)'}, gF);
+    if (dicts[u]) els.dicts[u] = E('path', {class:'dl', d:dicts[u].d, 'marker-end':'url(#ahd)'}, gD);
+  }
+  for (let id = 0; id < n; id++){
+    const p = P[id];
+    const g = E('g', {class:'n' + (id === 0 ? ' rootn' : ''), tabindex:'0', role:'button', 'aria-label':'Inspect state ' + id}, gN);
+    const x = p.x - p.w / 2, y = p.y - H / 2;
+    E('rect', {class:'halo', x:x - 3, y:y - 3, width:p.w + 6, height:H + 6, rx:(H + 6) / 2}, g);
+    E('rect', {class:'sel', x:x - 6, y:y - 6, width:p.w + 12, height:H + 12, rx:(H + 12) / 2}, g);
+    E('rect', {class:'body', x, y, width:p.w, height:H, rx:H / 2}, g);
+    E('rect', {class:'inner', x:x + 3.5, y:y + 3.5, width:p.w - 7, height:H - 7, rx:(H - 7) / 2}, g);
+    const t = E('text', {class:'lab', x:p.x, y:p.y + 0.5, 'text-anchor':'middle', 'dominant-baseline':'central'}, g);
+    t.textContent = id === 0 ? 'root' : vs(model.info[id].str);
+    const sid = E('g', {class:'sid'}, g); const sw = 10 + 6 * String(id).length;
+    E('rect', {x:x - 6, y:y - 9, width:sw, height:15, rx:4}, sid);
+    const st = E('text', {x:x - 6 + sw / 2, y:y - 1.3, 'text-anchor':'middle', 'dominant-baseline':'central'}, sid); st.textContent = id;
+    const b = E('g', {class:'bdg'}, g);
+    const br = E('rect', {x:x + p.w - 16, y:y - 9, width:28, height:15, rx:7.5}, b);
+    const bt = E('text', {x:x + p.w - 2, y:y - 1.3, 'text-anchor':'middle', 'dominant-baseline':'central'}, b);
+    const tl = E('title', {}, g); tl.textContent = 'S[' + id + '] ' + (id === 0 ? 'root' : '"' + model.info[id].str + '"');
+    g.addEventListener('click', () => select(id));
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); select(id); } });
+    els.nodes[id] = {g, bt, br, x, w:p.w};
+  }
+}
+
+/* ---------- per-frame rendering ---------- */
+function frames(){ return model.frames[phase]; }
+function render(){
+  const F = frames(); step = Math.max(0, Math.min(step, F.length - 1));
+  const f = F[step];
+  renderStages(); renderStrip(f); renderDiagramState(f); renderNarr(f, F); renderCode(f); renderControls(F); renderMem(f);
+}
+function renderStages(){
+  const host = $('#stages');
+  if (!host.childElementCount){
+    ORDER.forEach(p => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'stage'; b.setAttribute('role', 'tab'); b.dataset.ph = p;
+      b.innerHTML = '<span class="num">Step ' + PH[p].num + '</span><span class="ttl">' + PH[p].name + '</span><span class="fn">' + PH[p].fn + '</span><span class="prog"><i></i></span>';
+      b.addEventListener('click', () => { stop(); phase = p; step = 0; render(); });
+      host.appendChild(b);
+    });
+  }
+  const pi = ORDER.indexOf(phase);
+  host.querySelectorAll('.stage').forEach((b, i) => {
+    const p = b.dataset.ph, n = model.frames[p].length;
+    b.setAttribute('aria-selected', p === phase ? 'true' : 'false');
+    const pct = i < pi ? 100 : i > pi ? 0 : (n > 1 ? step / (n - 1) * 100 : 100);
+    $('.prog i', b).style.width = pct + '%';
+  });
+}
+function ruleGroups(f, mode){
+  const M = f.mem;
+  return '<div class="words">' + model.R.map((bytes, r) => {
+    let st, shown;
+    if (mode === 'atoms'){ st = f.ar < 0 ? 'pending' : r < f.ar ? 'done' : r === f.ar ? 'active' : 'pending'; shown = f.ar >= 0 && r <= f.ar; }
+    else { st = f.br === r && f.bd !== Infinity ? 'active' : 'done'; shown = true; }
+    const off = M.atomOff[r], len = M.atomLen[r];
+    let h = '<span class="wgroup ' + st + '"><span class="widx">r' + r + '</span>';
+    bytes.forEach((c, b) => {
+      const inAtom = shown && len > 0 && b >= off && b < off + len;
+      let cls = 'tile' + (c === WC ? ' wc' : ''), sub = '&nbsp;', subOn = false;
+      if (mode === 'atoms'){
+        if (inAtom) cls += ' atom';
+        if (shown) sub = model.runs[r][b];
+      } else {
+        if (!inAtom) cls += ' dim';
+        else {
+          const d = b - off, ins = d < f.bd || (d === f.bd && r <= f.br);
+          if (d === f.bd && r === f.br) { cls += ' cur'; subOn = true; }
+          else if (ins) cls += ' atom';
+          if (ins) sub = model.path[r][d];
+        }
+      }
+      h += '<span class="rc"><span class="' + cls + '">' + esc(vis(chr(c))) + '</span><span class="sub' + (subOn ? ' on' : '') + '">' + sub + '</span></span>';
+    });
+    if (shown) h += '<span class="ainfo">' + (len ? 'off ' + off + ' · len ' + len : 'wild[]') + '</span>';
+    return h + '</span>';
+  }).join('') + '</div>';
+}
+function renderStrip(f){
+  const el = $('#strip');
+  if (phase === 'atoms'){
+    el.innerHTML = '<div class="strip-label">Rules<span>? is 0x3F, any byte · the number under each byte is run · blue = the atom</span></div>' + ruleGroups(f, 'atoms');
+  } else if (phase === 'build'){
+    const n = f.mem.S.length;
+    const lab = f.bd === Infinity ? 'all atoms inserted · nstates = ' + n : f.bd < 0 ? 'nothing inserted yet · nstates = 1' : 'd = ' + f.bd + ' · r = ' + f.br + ' · nstates = ' + n;
+    el.innerHTML = '<div class="strip-label">Atoms<span>' + lab + ' · the number under a byte is the state it landed in</span></div>' + ruleGroups(f, 'build');
+  } else if (phase === 'links'){
+    const n = model.ST.length;
+    const pass = f.pass === 'dict' ? 'dict pass' : 'fail pass';
+    el.innerHTML = '<div class="strip-label">S[] in index order<span>' + pass + ' · s = ' + (f.sIdx < 0 ? '–' : f.sIdx >= n ? n + ' (done)' : f.sIdx) + ' · this loop replaces the BFS queue</span></div><div class="queue">' +
+      model.ST.map((o, id) => {
+        const cls = 'tile ' + (id === f.sIdx ? 'cur' : id < f.sIdx ? 'done' : 'wait');
+        return '<span class="' + cls + '"><small>S[' + id + ']</small>' + (id === 0 ? 'root' : esc(vs(model.info[id].str))) + '</span>';
+      }).join('') + '</div>';
+  } else {
+    const N = model.plen, cand = f.cand;
+    let h = '<div class="strip-label">Payload<span>i = ' + (f.pos < 0 ? '–' : f.pos >= N ? N + ' (done)' : f.pos) + ' · plen = ' + N + '</span></div><div class="tgrid" style="grid-template-columns:repeat(' + N + ',var(--tw))">';
+    for (let i = 0; i < N; i++) h += '<span class="tidx" style="grid-row:1;grid-column:' + (i + 1) + '">' + i + '</span>';
+    for (let i = 0; i < N; i++){
+      let cls = i === f.pos ? 'cur' : i < f.pos ? 'done' : '';
+      if (cand && i >= cand.aS && i <= cand.aE) cls += ' atomhl';
+      if (cand && i === cand.mmPos) cls = 'bad';
+      h += '<span class="tile ' + cls + '" style="grid-row:2;grid-column:' + (i + 1) + '">' + esc(vis(chr(model.data[i]))) + '</span>';
+    }
+    const bars = model.hits.slice(0, f.mem.hcount).map((b, j) => ({s:b.start, e:b.start + b.len - 1, cls:'bar' + (cand && cand.result === 'hit' && j === f.mem.hcount - 1 ? ' new' : ''), label:'r' + b.r + ' ' + vs(model.rules[b.r]) + (b.wild ? ' (wild)' : ''), title:'matched: r' + b.r}));
+    if (cand && cand.result !== 'hit'){
+      const s0 = Math.max(0, cand.start), e0 = Math.min(N - 1, cand.start + cand.len - 1);
+      if (e0 >= s0) bars.push({s:s0, e:e0, cls:'bar new ' + (cand.result === 'fail' ? 'miss' : 'skip'), label:'r' + cand.r + (cand.result === 'fail' ? ' ✗' : ' skip'), title:'r' + cand.r + ': ' + cand.result});
+    }
+    const rows = [];
+    bars.forEach(b => {
+      let r = 0; while (rows[r] !== undefined && rows[r] >= b.s) r++;
+      rows[r] = b.e;
+      h += '<span class="' + b.cls + '" style="grid-row:' + (3 + r) + ';grid-column:' + (b.s + 1) + '/' + (b.e + 2) + '" title="' + esc(b.title) + '">' + esc(b.label) + '</span>';
+    });
+    el.innerHTML = h + '</div>';
+  }
+  const c = el.querySelector('.tile.cur');
+  if (c){ const want = c.offsetLeft - el.clientWidth / 2 + c.offsetWidth / 2; el.scrollLeft = Math.max(0, want); }
+}
+function renderDiagramState(f){
+  const ST = model.ST, M = f.mem, n = ST.length;
+  const failVis = phase === 'scan' ? null : new Set(phase === 'links' ? model.failOrder.slice(0, M.failCount) : []);
+  const dictVis = phase === 'scan' ? null : new Set(phase === 'links' ? model.dictOrder.slice(0, M.dictCount) : []);
+  const walked = new Set(f.walked || []);
+  for (let id = 0; id < n; id++){
+    const {g, bt, br, x, w} = els.nodes[id];
+    const exists = phase === 'atoms' ? false : phase === 'build' ? id < M.S.length : true;
+    let outs = [];
+    if (exists && M.S[id] && M.S[id].out >= 0){ for (let r = M.S[id].out; r >= 0; r = M.outNext[r]) outs.push(r); }
+    const cl = g.classList;
+    cl.toggle('ghost', !exists);
+    cl.toggle('word', outs.length > 0);
+    const txt = outs.map(r => 'r' + r).join(',');
+    bt.textContent = txt;
+    const bw = Math.max(24, 10 + 6.2 * txt.length);
+    br.setAttribute('width', bw); br.setAttribute('x', x + w - 12); bt.setAttribute('x', x + w - 12 + bw / 2);
+    cl.toggle('is-current', f.cur === id);
+    cl.toggle('is-parent', f.parent === id && f.cur !== id);
+    cl.toggle('is-walk', walked.has(id) && f.cur !== id);
+    cl.toggle('is-probe', (f.probe === id && f.probe !== undefined && f.probe !== null) || !!(f.hot && f.hot.id === id && f.hot.kind === 'probe'));
+    cl.toggle('is-match', !!(f.hot && f.hot.id === id && f.hot.kind === 'match'));
+    cl.toggle('is-miss', !!(f.hot && f.hot.id === id && f.hot.kind === 'miss'));
+    cl.toggle('is-sel', selected === id);
+    cl.remove('is-new');
+    if (f.isNew === id){ void g.getBBox(); cl.add('is-new'); }
+    if (id === 0) continue;
+    [els.edges[id], els.sedges[id]].forEach(e => { e.classList.toggle('ghost', !exists); e.classList.toggle('is-on', f.edge === id); });
+    const fl = els.fails[id];
+    const on = phase === 'scan' || failVis.has(id);
+    fl.classList.toggle('on', on);
+    const act = on && f.failHl === id;
+    fl.classList.toggle('is-on', act);
+    if (act) els.gF.appendChild(fl);
+    const dl = els.dicts[id];
+    if (dl){
+      const don = phase === 'scan' || dictVis.has(id);
+      dl.classList.toggle('on', don);
+      const dact = don && f.dictHl === id;
+      dl.classList.toggle('is-on', dact);
+      if (dact) els.gD.appendChild(dl);
+    }
+  }
+}
+function renderNarr(f, F){
+  $('#narr').innerHTML = '<div class="ns">Step ' + PH[phase].num + ' · ' + PH[phase].name + ' · ' + (step + 1) + ' / ' + F.length + '</div><p>' + f.msg + '</p>';
+}
+let codePhase = null;
+function renderCode(f){
+  const pre = $('#code');
+  if (codePhase !== phase){
+    codePhase = phase;
+    $('#code-title').textContent = CODE[phase].title;
+    pre.innerHTML = CODE[phase].lines.map(l => '<span class="ln">' + (hl(l) || ' ') + '</span>').join('');
+  }
+  const lines = pre.children; const on = new Set(f.lines || []);
+  for (let i = 0; i < lines.length; i++) lines[i].classList.toggle('on', on.has(i + 1));
+}
+function renderControls(F){
+  const sc = $('#scrub'); sc.max = F.length - 1; sc.value = step;
+  $('#counter').textContent = (step + 1) + ' / ' + F.length;
+  $('#b-prev').disabled = phase === ORDER[0] && step === 0;
+  $('#b-next').disabled = phase === ORDER[ORDER.length - 1] && step === F.length - 1;
+}
+function renderMem(f){
+  const M = f.mem, chg = new Set(f.chg || []);
+  const cell = (v, key, extra) => '<td class="' + [chg.has(key) ? 'chg' : '', extra || ''].join(' ').trim() + '">' + v + '</td>';
+  const st = $('#mt-states');
+  if (!M.S.length){
+    st.innerHTML = '<tbody><tr><td class="l empty"><code>S[]</code> isn’t allocated yet. <code>ac_build()</code> mallocs it after the atoms are picked, with <code>total</code> = 1 + the sum of the atom lengths as its size.</td></tr></tbody>';
+    $('#mem-sub').textContent = 'not allocated yet';
+  } else {
+    const cols = ['ch', 'fchild', 'nsib', 'fail', 'dict', 'out', 'dense'];
+    let h = '<thead><tr><th class="l">S[i]</th><th class="l">string*</th>' + cols.map(c => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>';
+    M.S.forEach((o, id) => {
+      const rowNew = chg.has('S.' + id + '.*');
+      h += '<tr class="' + (f.cur === id ? 'cur' : '') + '"><td class="l' + (rowNew ? ' chg' : '') + '">' + id + '</td><td class="l str' + (rowNew ? ' chg' : '') + '">' + (id ? esc(vs(model.info[id].str)) : 'root') + '</td>';
+      cols.forEach(c => {
+        const v = o[c];
+        const txt = c === 'ch' ? (id ? '\'' + esc(vis(chr(v))) + '\'' : '0') : String(v);
+        h += '<td class="' + [(rowNew || chg.has('S.' + id + '.' + c)) ? 'chg' : '', (c !== 'ch' && v < 0) ? 'neg' : ''].join(' ').trim() + '">' + txt + '</td>';
+      });
+      h += '</tr>';
+    });
+    st.innerHTML = h + '</tbody>';
+    $('#mem-sub').textContent = 'nstates = ' + M.S.length + ' of ' + model.total + ' slots · 28 bytes each';
+  }
+  const dl = $('#dtab-line');
+  dl.classList.toggle('chg', chg.has('dtab'));
+  dl.innerHTML = M.dt.length
+    ? M.dt.map(x => 'dtab[' + x.d + '] (for S[' + x.s + ']): ' + x.ent.map(e => '\'' + esc(vis(chr(e[0]))) + '\'→' + e[1]).join(' ') + ' · the other ' + (256 - x.ent.length) + ' bytes → ' + x.def).join('<br>')
+    : 'dtab: not built yet (it comes at the end of the build step)';
+  const v = (x, key) => x === null ? cell('–', key, 'neg') : cell(String(x), key, x < 0 ? 'neg' : '');
+  let h = '<thead><tr><th class="l">r</th><th class="l">rule</th><th>atom_off</th><th>atom_len</th><th>out_next</th><th>stamp</th></tr></thead><tbody>';
+  model.rules.forEach((rule, r) => {
+    const curRow = (phase === 'atoms' && f.ar === r) || (f.cand && f.cand.r === r) || (phase === 'build' && f.br === r && f.bd !== Infinity);
+    h += '<tr class="' + (curRow ? 'cur' : '') + '"><td class="l">' + r + '</td><td class="l">"' + esc(vs(rule)) + '"</td>' +
+      v(M.atomOff[r], 'R.' + r + '.atomOff') + v(M.atomLen[r], 'R.' + r + '.atomLen') + v(M.outNext[r], 'R.' + r + '.outNext') + v(M.stamp[r], 'R.' + r + '.stamp') + '</tr>';
+  });
+  $('#mt-rules').innerHTML = h + '</tbody>';
+}
+
+/* ---------- navigation ---------- */
+function next(){
+  if (step < frames().length - 1){ step++; render(); return true; }
+  const i = ORDER.indexOf(phase);
+  if (i < ORDER.length - 1){ phase = ORDER[i + 1]; step = 0; render(); return true; }
+  return false;
+}
+function prev(){
+  if (step > 0){ step--; render(); return true; }
+  const i = ORDER.indexOf(phase);
+  if (i > 0){ phase = ORDER[i - 1]; step = frames().length - 1; render(); return true; }
+  return false;
+}
+function setPlayUI(){
+  $('#play-txt').textContent = playing ? 'Pause' : 'Play';
+  $('#play-ico').innerHTML = playing ? '<path d="M3 2h4v12H3zM9 2h4v12H9z"/>' : '<path d="M4 2v12l10-6z"/>';
+}
+function stop(){ playing = false; clearInterval(timer); timer = null; setPlayUI(); }
+function play(){
+  if (playing) return stop();
+  if (phase === ORDER[ORDER.length - 1] && step === frames().length - 1){ phase = ORDER[0]; step = 0; render(); }
+  playing = true; setPlayUI();
+  timer = setInterval(() => { if (!next()) stop(); }, 1700);
+}
+$('#b-next').addEventListener('click', next);
+$('#b-prev').addEventListener('click', prev);
+$('#b-play').addEventListener('click', play);
+$('#b-restart').addEventListener('click', () => { stop(); phase = ORDER[0]; step = 0; render(); });
+$('#scrub').addEventListener('input', e => { stop(); step = +e.target.value; render(); });
+document.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input,textarea,select')) return;
+  if (e.key === 'ArrowRight'){ e.preventDefault(); next(); }
+  else if (e.key === 'ArrowLeft'){ e.preventDefault(); prev(); }
+  else if (e.key === ' ' && !(e.target.closest && e.target.closest('button,[role=button]'))){ e.preventDefault(); play(); }
+});
+$('#viewtog').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+  view = b.dataset.view;
+  $('#viewtog').querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  if (els.svg) els.svg.classList.toggle('stored', view === 'stored');
+}));
+
+/* ---------- inside one state ---------- */
+function select(id){
+  selected = id;
+  if (model){ renderDiagramState(frames()[step]); renderAnatomy(); }
+  $('#sel-hint').textContent = 'Inspecting S[' + id + '] in “Inside one state” below. The small number on each state is its index in S[].';
+}
+function renderAnatomy(){
+  const ST = model.ST, id = ST[selected] ? selected : 0, o = ST[id], inf = model.info[id];
+  const lbl = s => 'S[' + s + '] ' + (s === 0 ? 'root' : '“' + esc(vs(model.info[s].str)) + '”');
+  $('#anat-name').innerHTML = '<code>S[' + id + ']</code> ' + (id === 0 ? 'root' : '“' + esc(vs(inf.str)) + '”');
+  const outs = outListFinal(id);
+  const rows = [
+    ['ch', id ? '\'' + esc(vis(chr(o.ch))) + '\'' : '0', id ? 'The byte on the edge from ' + lbl(inf.parent) + '. A list has to store it. In ac_node the slot number was the byte.' : 'Unused for the root.'],
+    ['fchild', o.fchild, o.fchild < 0 ? 'No children.' : 'First child: ' + lbl(o.fchild) + '. The start of the child list.'],
+    ['nsib', o.nsib, id === 0 ? 'The root has no siblings.' : o.nsib < 0 ? 'Last child in ' + lbl(inf.parent) + '’s list.' : 'Next child of the same parent: ' + lbl(o.nsib) + '.'],
+    ['fail', o.fail, id === 0 ? 'Points at itself. Safe, because the root’s table answers every byte, so failure walks always stop here.' : 'Where to continue when the next byte has no child here: ' + lbl(o.fail) + '.'],
+    ['dict', o.dict, id === 0 ? 'Unused for the root.' : o.dict ? 'The next state on the failure chain where an atom ends: ' + lbl(o.dict) + '.' : 'No atom ends anywhere on this state’s failure chain.'],
+    ['out', o.out, outs.length ? 'Rules whose atom ends here: ' + outs.map(r => 'r' + r + ' "' + esc(vs(model.rules[r])) + '"').join(' → ') + (outs.length > 1 ? ', chained through out_next[].' : '.') : 'No atom ends here.'],
+    ['dense', o.dense, o.dense >= 0 ? 'Has its own row, dtab[' + o.dense + '].' : 'No table. ac_child walks the child list.']
+  ];
+  $('#anat-fields').innerHTML = rows.map(r => '<div class="frow"><span class="fname">' + r[0] + '</span><span class="fval">' + r[1] + '</span><span class="fnote">' + r[2] + '</span></div>').join('');
+  const ks = model.kids(id);
+  let ch = '<span class="cl">fchild</span><span class="arr">→</span>';
+  ks.forEach(u => { ch += '<span class="cn">S[' + u + '] \'' + esc(vis(chr(ST[u].ch))) + '\'</span><span class="cl">nsib</span><span class="arr">→</span>'; });
+  ch += '<span class="cnull">-1</span>';
+  $('#anat-chain').innerHTML = ch;
+  const host = $('#anat-dense');
+  if (o.dense < 0){
+    host.innerHTML = '<p class="bytes-cap">' + (ks.length
+      ? 'No <code>dtab</code> row, so <code>ac_child(' + id + ', c)</code> walks this list and compares <code>ch</code> with c: at most ' + ks.length + ' step' + (ks.length > 1 ? 's' : '') + ', then -1. A state only gets a row once it has more than 4 children.'
+      : 'No children, so <code>ac_child(' + id + ', c)</code> returns -1 for every byte without looking at anything.') + '</p>';
+    return;
+  }
+  const row = model.dtab[o.dense], hex = '0123456789ABCDEF', def = id === 0 ? 0 : -1;
+  let g = '<span class="h"></span>' + [...hex].map(x => '<span class="h">_' + x + '</span>').join('');
+  for (let r = 0; r < 16; r++){
+    g += '<span class="h">' + hex[r] + '_</span>';
+    for (let c = 0; c < 16; c++){
+      const code = r * 16 + c, v = row[code], on = v !== def, asc = code >= 32 && code < 127;
+      g += '<span class="b' + (asc ? ' asc' : '') + (on ? ' on' : '') + '" title="dtab[' + o.dense + '][0x' + code.toString(16).toUpperCase().padStart(2, '0') + (asc ? ' \'' + esc(chr(code)) + '\'' : '') + '] = ' + v + '">' + (on ? v : '') + '</span>';
+    }
+  }
+  host.innerHTML = '<div class="sub-h">dtab[' + o.dense + '], row = high hex digit, column = low</div><div class="bytes">' + g + '</div><p class="bytes-cap">Filled cells hold the child’s state number. Every empty cell holds ' + def + (id === 0 ? ', which sends the scan back to the root itself.' : ', “no child”.') + ' <code>ac_child(' + id + ', c)</code> is the single read <code>dtab[' + o.dense + '][c]</code>, no walking.</p>';
+}
+
+/* ---------- config ---------- */
+function showErr(msg){ const e = $('#cfg-err'); e.textContent = msg || ''; e.hidden = !msg; }
+function apply(rules, text){
+  stop(); showErr('');
+  model = buildModel(rules, text);
+  renderDiagram();
+  selected = model.ST[1] ? 1 : 0;
+  $('#sel-hint').textContent = 'The small number on each state is its index in S[]. Tap a state to inspect it in “Inside one state” below.';
+  renderAnatomy();
+  phase = ORDER[0]; step = 0; codePhase = null; render();
+  $('#in-rules').value = rules.join(', ');
+  $('#in-text').value = text;
+  document.querySelectorAll('#presets .chip').forEach(c => {
+    const p = PRESETS.find(x => x.id === c.dataset.id);
+    c.setAttribute('aria-pressed', String(p.rules.join(',') === rules.join(',') && p.text === text));
+  });
+}
+const presetHost = $('#presets');
+PRESETS.forEach(p => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'chip'; b.dataset.id = p.id; b.textContent = p.label;
+  b.addEventListener('click', () => apply(p.rules, p.text));
+  presetHost.appendChild(b);
+});
+$('#cfg').addEventListener('submit', e => {
+  e.preventDefault();
+  const rules = $('#in-rules').value.split(',').map(s => s.trim()).filter(s => s.length);
+  const text = $('#in-text').value;
+  const bad = /[^\x20-\x7E]/;
+  if (!rules.length) return showErr('Enter at least one rule. Separate rules with commas.');
+  if (rules.length > 8) return showErr('Use at most 8 rules so the diagram stays readable.');
+  if (rules.some(w => w.length > 10)) return showErr('Keep each rule to 10 characters or fewer.');
+  if (!text.length) return showErr('Enter a payload to scan.');
+  if (text.length > 48) return showErr('Keep the payload to 48 characters or fewer.');
+  if (rules.some(w => bad.test(w)) || bad.test(text)) return showErr('Use plain ASCII characters. Each character is one byte here, like a byte in the packet.');
+  apply(rules, text);
+});
+
+apply(PRESETS[0].rules, PRESETS[0].text);
+})();
+</script>
+
+</body>
+</html>
