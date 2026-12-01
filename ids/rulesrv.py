@@ -31,8 +31,7 @@ class ids_alert:
 @dataclass
 class yara_rule:
     name: str
-    raw: bytes         # the rule's bytes, exactly what the IDS matches on and posts back
-    wire: str          # the line served on /rules/ids
+    wire: str          # the lines served on /rules/ids: parent ;{!}; then children ;{%};
     description: str
     severity: int
 
@@ -58,17 +57,21 @@ def ensure_cert():
 
 
 def split_rule(l):
-    """'$r1 = "abc"#desc;5' -> ('$r1', '"abc"', 'desc;5')"""
+    """'$r1 = "abc" {41 ??}#desc;5' -> ('$r1', ['"abc"', '{41 ??}'], 'desc;5'). First pattern is the parent, the rest are children."""
     name, v = (s.strip() for s in l.split('=', 1))
-    if v.startswith('{'):
-        end = v.index('}') + 1
-    else:
-        # walk to the closing quote, skipping \x escapes, so a '"' or '#' inside the string stays in the pattern
-        i = 1
-        while v[i] != '"':
-            i += 2 if v[i] == '\\' else 1
-        end = i + 1
-    return name, v[:end], v[end:].strip().removeprefix('#')
+    patterns = []
+    while v[:1] in ('"', '{'):
+        if v[0] == '{':
+            end = v.index('}') + 1
+        else:
+            # walk to the closing quote, skipping escape pairs (\" \\ \x..), so '"' '{' '#' inside the string stay in the pattern
+            i = 1
+            while v[i] != '"':
+                i += 2 if v[i] == '\\' else 1
+            end = i + 1
+        patterns.append(v[:end])
+        v = v[end:].lstrip()
+    return name, patterns, v.removeprefix('#')
 
 
 def pattern_bytes(pattern):
@@ -78,9 +81,9 @@ def pattern_bytes(pattern):
     return literal_eval('b' + pattern)
 
 
-def conv(raw):
-    """b'abc' -> '0003;{!};616263', or '' if the IDS would reject a rule this long."""
-    return f'{len(raw):04X};{{!}};{raw.hex().upper()}' if len(raw) < MAX_RULE_LEN else ''
+def conv(raw, mark='!'):
+    """b'abc' -> '0003;{!};616263' (a child uses mark '%'), or '' if the IDS would reject a rule this long."""
+    return f'{len(raw):04X};{{{mark}}};{raw.hex().upper()}' if len(raw) < MAX_RULE_LEN else ''
 
 
 def parse_comment(comment):
@@ -95,28 +98,23 @@ def parse_comment(comment):
 def load_rules():
     """Rules in the order /rules/ids serves them."""
     rules = []
-    seen = {}
+    seen = {}  # whole rule (parent + children) -> name
     with open(RULES_FILE) as f:
         for l in f.read().splitlines():
             if not l.strip() or l.lstrip().startswith('//'):
                 continue
-            name, pattern, comment = split_rule(l)
-            raw = pattern_bytes(pattern)
-            wire = conv(raw)
-            if not wire:
-                print(f'{name}: longer than {MAX_RULE_LEN - 1} bytes, not served', file=sys.stderr)
+            name, patterns, comment = split_rule(l)
+            raws = [pattern_bytes(p) for p in patterns]
+            wires = [conv(raw, '%' if i else '!') for i, raw in enumerate(raws)]
+            if not wires or not all(wires):  # a group is served whole or not at all
+                print(f'{name}: no pattern, or one longer than {MAX_RULE_LEN - 1} bytes, not served', file=sys.stderr)
                 continue
-            if raw in seen:
-                print(f'{name}: same bytes as {seen[raw]}, alerts will be reported as {seen[raw]}', file=sys.stderr)
+            if tuple(raws) in seen:  # the IDS reports the first of two identical rules, so this one never fires
+                print(f'{name}: same patterns as {seen[tuple(raws)]}, alerts will be reported as {seen[tuple(raws)]}', file=sys.stderr)
             else:
-                seen[raw] = name
-            rules.append(yara_rule(name, raw, wire, *parse_comment(comment)))
+                seen[tuple(raws)] = name
+            rules.append(yara_rule(name, '\n'.join(wires), *parse_comment(comment)))
     return rules
-
-
-def find_rule(raw):
-    """Find a rule by its content (the bytes the IDS posted), not by its name. First match wins."""
-    return next((r for r in load_rules() if r.raw == raw), None)
 
 
 def post_req(uri, data):
@@ -147,16 +145,16 @@ class H(BaseHTTPRequestHandler):
             if not 0 < length <= MAX_BODY:
                 return self.reply(400, 'bad content length')
             data = json.loads(self.rfile.read(length))
-            # ids.c json_escape() sends printable ASCII as-is and every other byte as \u00XX,
-            # so after json.loads each character's code point is the original byte
-            raw = data['rule'].encode('latin-1')
-        except (ValueError, KeyError, TypeError, AttributeError):  # UnicodeEncodeError is a ValueError
-            return self.reply(400, 'body must be JSON with a "rule" string')
+            # ids.c sends the rule's 0 based position in the /rules/ids list it fetched, as a string: {"rule": "7"}
+            idx = int(data['rule'])
+        except (ValueError, KeyError, TypeError, OverflowError):  # OverflowError: {"rule": 1e999}
+            return self.reply(400, 'body must be JSON with a "rule" index')
 
-        rule = find_rule(raw)
-        if rule is None:
-            print(f'unknown rule content: {raw!r}', file=sys.stderr)
+        rules = load_rules()
+        if not 0 <= idx < len(rules):
+            print(f'unknown rule index: {idx}', file=sys.stderr)
             return self.reply(404, 'unknown rule')
+        rule = rules[idx]
 
         alert = ids_alert(rule=rule.name, severity=rule.severity, name=rule.description)
         print(f'alert: {asdict(alert)}')

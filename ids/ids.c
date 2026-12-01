@@ -14,6 +14,7 @@
 #include <linux/if_ether.h>
 #include <linux/ip.h>
 #include <linux/tcp.h>
+#include <linux/udp.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
 
@@ -33,30 +34,41 @@
 
 #define MAX_CONTENT_LEN_STRING_LEN_VALUE 23 // value size of 4 MiB
 #define MAX_SIZE_OF_KEY ONE_KB
-#define MAX_LEN_OF_RULESET ONE_KB 
+#define MAX_LEN_OF_PARENT_RULESET ONE_KB 
+#define MAX_LEN_OF_CHILD_RULESET ONE_KB 
+#define MAX_NUMBER_OF_CHILD_RULESETS 100 // per parent rule
 #define QUESTION_MARK_HEX 0x3F
 #define MAX_SIZE_OF_HTTP_RECV_BUFFER 4095994 
 #define MAX_SIZE_HTTP_POST_REQUEST FOUR_KB * 10
 #define MAX_SIZE_OF_VALUE FOUR_KB
-#define MAX_NUMBER_OF_RULES 100000
+#define MAX_NUMBER_OF_PARENT_RULES 10000
 #define MAX_SIZE_HOSTNAME FOUR_KB
 #define MAX_PACKET_SIZE FOUR_KB * 2
 #define MAX_SIZE_ERROR_REQUEST FOUR_KB
 #define HOSTNAME_SUCCESS 0x00
 #define END_OF_RULE_SET_SIGNATURE "![%]!"   // 5 bytes
 #define RULE_LEN_DELIMITER        ";{!};"   // 5 bytes
+#define CHILD_RULE_LEN_DELIMITER  ";{%};"   // 5 bytes, a child of the parent line above it
 #define RULESET_PROVIDER_IP "3.91.194.13"
+#define HTTPS_PORT 443
+#define QUIC_PORT HTTPS_PORT
+#define RTSP_PORT 554
+#define DOH_PORT 853
+#define SIP_OVER_TLS 5061
 
 
-typedef struct {
+typedef struct rule_entry {
 	unsigned char* pointer;
 	short len;
-}rule_entry; 
+	short nchildren;             // children that must also be in the payload (always 0 on a child)
+	struct rule_entry* children; // this parent's MAX_NUMBER_OF_CHILD_RULESETS slots in main's child_rules
+	int index;                   // 0 based position among the {!} lines served; the alert POST sends it
+}rule_entry;
 
 const unsigned char space[] = {0x20, 0x00};
 const unsigned char http_header_ending[] = "Connection: close\r\n\r\n";	
 const unsigned char content_len[] = "Content-Length:       \r\n"; // 16 Value offset 6 spaces for \r\n 
-const unsigned char if_name[] = "lo"; // THIS WILL HAVE TO BE MANNULLY DEFINED 
+const unsigned char if_name[] = "enp1s0"; // THIS WILL HAVE TO BE MANNULLY DEFINED 
 
 long long my_str_len(void* p){
 	unsigned char* str = p; 
@@ -127,7 +139,7 @@ void send_request_and_save_response(unsigned char* heap, unsigned char* data, in
 	// one recv() only returns what has arrived so far; keep reading until the server closes the connection
 	
 	long long total = 0x00;
-	long long cap = (MAX_LEN_OF_RULESET * MAX_NUMBER_OF_RULES) - 1; // leave room so the buffer always ends in 0x00
+	long long cap = (MAX_LEN_OF_PARENT_RULESET * MAX_NUMBER_OF_PARENT_RULES) - 1; // leave room so the buffer always ends in 0x00
 	while (total < cap){
 		// ssize_t got = recv(http_fd, heap + total, cap - total, 0x00); for http only 
 		int got = SSL_read(ssl, heap + total, cap - total);
@@ -184,7 +196,7 @@ int post_request_builder(unsigned char* out_heap, unsigned char values[][MAX_SIZ
 
 void post_request_to_webhook(unsigned char* header, int offset_to_header_base,  unsigned char values[][MAX_SIZE_OF_VALUE], unsigned char keys[][MAX_SIZE_OF_KEY], int itterations){
 	
-	unsigned char* res = mmap(NULL, MAX_LEN_OF_RULESET * MAX_NUMBER_OF_RULES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); 
+	unsigned char* res = mmap(NULL, MAX_LEN_OF_PARENT_RULESET * MAX_NUMBER_OF_PARENT_RULES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); 
 	
 	int content_len_value_offset = offset_to_header_base - (sizeof(http_header_ending) - 1);
 	content_len_value_offset -= 0x08;
@@ -219,16 +231,22 @@ int hex_nibble(unsigned char c){
 // rulesrv.py sends one rule per line as ASCII hex:   LLLL;{!};HHHHHH...   then  ![%]!  at the end
 //   LLLL   = rule length in bytes, 4 hex chars (e.g. 0044 = 68 bytes)
 //   HHHH.. = the rule bytes, 2 hex chars per byte (?? wildcards arrive as 3F)
-int populate_rulesets(unsigned char* heap, unsigned char* heap_that_will_contain_rulesets, rule_entry* rule_sets){
+// a parent's children follow it as   LLLL;{%};HHHHHH...   lines and go into its slots of child_rules
+int populate_rulesets(unsigned char* heap, unsigned char* heap_that_will_contain_rulesets, rule_entry* rule_sets, rule_entry* child_rules){
 	long long total_size_of_rulesets = 0x00;
 	int number_of_rules_stored = 0x00;
 	long long delim_len = sizeof(RULE_LEN_DELIMITER) - 1; // sizeof("...") counts the trailing 0x00
+	bool complete = false; // stopped cleanly, so the last parent has all of its children
+	bool skipping = true;  // ignore child lines until a parent is stored (none yet, or the last one was dropped)
+	int index = 0x00;      // {!} lines seen, counted even for parents dropped later so rulesrv's numbering stays right
 
 	for (long long i = 0x00; i + 4 < MAX_SIZE_OF_HTTP_RECV_BUFFER; i++){
-		// check if end sig is present 
-		if (heap[i] == END_OF_RULE_SET_SIGNATURE[0] && heap[i + 1] == END_OF_RULE_SET_SIGNATURE[1] && heap[i + 2] == END_OF_RULE_SET_SIGNATURE[2] && heap[i + 3] == END_OF_RULE_SET_SIGNATURE[3] && heap[i + 4] == END_OF_RULE_SET_SIGNATURE[4]){break;}
+		// check if end sig is present
+		if (heap[i] == END_OF_RULE_SET_SIGNATURE[0] && heap[i + 1] == END_OF_RULE_SET_SIGNATURE[1] && heap[i + 2] == END_OF_RULE_SET_SIGNATURE[2] && heap[i + 3] == END_OF_RULE_SET_SIGNATURE[3] && heap[i + 4] == END_OF_RULE_SET_SIGNATURE[4]){complete = true; break;}
 
-		if (i >= 0x04 && heap[i] == RULE_LEN_DELIMITER[0] && heap[i + 1] == RULE_LEN_DELIMITER[1] && heap[i + 2] == RULE_LEN_DELIMITER[2] && heap[i + 3] == RULE_LEN_DELIMITER[3] && heap[i + 4] == RULE_LEN_DELIMITER[4]){
+		if (i >= 0x04 && heap[i] == RULE_LEN_DELIMITER[0] && heap[i + 1] == RULE_LEN_DELIMITER[1] && (heap[i + 2] == RULE_LEN_DELIMITER[2] || heap[i + 2] == CHILD_RULE_LEN_DELIMITER[2]) && heap[i + 3] == RULE_LEN_DELIMITER[3] && heap[i + 4] == RULE_LEN_DELIMITER[4]){
+			bool is_child = heap[i + 2] == CHILD_RULE_LEN_DELIMITER[2];
+
 			// the 4 hex chars right before the delimiter are the length
 			long long len_rule_len = 0x00;
 			int bad = 0x00;
@@ -239,13 +257,24 @@ int populate_rulesets(unsigned char* heap, unsigned char* heap_that_will_contain
 			}
 			if (bad){ continue; } // not a real record, keep scanning
 
+			if (!is_child){
+				index++;
+			}
+
+			if (is_child && skipping){ continue; } // its hex has no ';', so scanning on steps over it
+			if (is_child && rule_sets[number_of_rules_stored - 1].nchildren >= MAX_NUMBER_OF_CHILD_RULESETS){
+				number_of_rules_stored--; // a parent is kept with all of its children or not at all
+				skipping = true;
+				continue;
+			}
+			if (!is_child && number_of_rules_stored >= MAX_NUMBER_OF_PARENT_RULES){ complete = true; break; } // the stored parents already have all their children
+
 			unsigned char* hex = heap + i + delim_len;
 
 			// the rules come off the network: never trust the length
-			if (len_rule_len <= 0 || len_rule_len >= MAX_LEN_OF_RULESET){ break; }
+			if (len_rule_len <= 0 || len_rule_len >= (is_child ? MAX_LEN_OF_CHILD_RULESET : MAX_LEN_OF_PARENT_RULESET)){ break; }
 			if (i + delim_len + (len_rule_len * 2) > MAX_SIZE_OF_HTTP_RECV_BUFFER){ break; }
-			if (total_size_of_rulesets + len_rule_len > MAX_LEN_OF_RULESET * MAX_NUMBER_OF_RULES){ break; }
-			if (number_of_rules_stored >= MAX_NUMBER_OF_RULES){ break; }
+			if (total_size_of_rulesets + len_rule_len > MAX_LEN_OF_PARENT_RULESET * MAX_NUMBER_OF_PARENT_RULES){ break; }
 
 			// decode hex pairs straight into rule storage
 			unsigned char* dst = heap_that_will_contain_rulesets + total_size_of_rulesets;
@@ -257,35 +286,46 @@ int populate_rulesets(unsigned char* heap, unsigned char* heap_that_will_contain
 			}
 			if (bad){ break; } // rule body was shorter than its length or not hex: stop, don't store junk
 
-			rule_sets[number_of_rules_stored].pointer = dst;
-			rule_sets[number_of_rules_stored].len = (short)len_rule_len;
+			if (is_child){
+				rule_entry* parent = &rule_sets[number_of_rules_stored - 1];
+				parent->children[parent->nchildren++] = (rule_entry){ .pointer = dst, .len = (short)len_rule_len };
+			}
+			else{
+				rule_sets[number_of_rules_stored] = (rule_entry){ .pointer = dst, .len = (short)len_rule_len, .nchildren = 0,
+					.children = child_rules + (long long)number_of_rules_stored * MAX_NUMBER_OF_CHILD_RULESETS, .index = index - 1 };
+				number_of_rules_stored++;
+				skipping = false;
+			}
 
 			i += delim_len + (len_rule_len * 2) - 1; // - 1 because the for loop's i++ runs next
-			number_of_rules_stored++;
 			total_size_of_rulesets += len_rule_len;
 		}
-	} 
+	}
+	// cut off early: the last parent may be missing children, and a parent without them alerts on too much
+	if (!complete && !skipping){ number_of_rules_stored--; }
 	return number_of_rules_stored;
 }
 
-int fetch_rulesets(unsigned char* hostname, rule_entry* rule_sets, unsigned char* rule_content){
+int fetch_rulesets(unsigned char* hostname, rule_entry* rule_sets, rule_entry* child_rules, unsigned char* rule_content){
 	
 	unsigned char p1[] = "GET /rules/ids HTTP/1.1\r\nHost:	";
 	unsigned char p2[] = "\r\nConnection: close\r\n\r\n"; // a blank line ends the HTTP headers
 
 	unsigned char* empheral_storage_request_builder = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); 
-	unsigned char* empheral_storage_for_request = mmap(NULL, MAX_LEN_OF_RULESET * 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); 
+	unsigned char* empheral_storage_for_request = mmap(NULL, MAX_LEN_OF_PARENT_RULESET * 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); 
 	unsigned char* strs[] = {p1, hostname, p2};
 
 	http_header_builder(empheral_storage_request_builder, 3, 4096, strs);
 	send_request_and_save_response(empheral_storage_for_request, empheral_storage_request_builder, 443, RULESET_PROVIDER_IP);
 	
-	int number_of_rules = populate_rulesets(empheral_storage_for_request, rule_content, rule_sets);
+	int number_of_rules = populate_rulesets(empheral_storage_for_request, rule_content, rule_sets, child_rules);
 	
 	munmap(empheral_storage_request_builder, 4096);
-	munmap(empheral_storage_for_request, MAX_LEN_OF_RULESET * 4096);
+	munmap(empheral_storage_for_request, MAX_LEN_OF_PARENT_RULESET * 4096);
+	
 	return number_of_rules;
 }
+
 
 int configure_network_tap(unsigned char* hostname){
 	int socket_fd, if_index;
@@ -320,12 +360,71 @@ int rule_matches_here(unsigned char* data, unsigned char* rule, short rule_len){
 	return 1;
 }
 
-bool parse_rulesets(unsigned char* hostname, int socket_fd, int number_of_rulesets, rule_entry* rules){
+// returns 1 if every child of rule r is somewhere in data. Only runs once r's parent has matched.
+int rule_children_match(rule_entry* r, unsigned char* data, long long plen){
+	for (int c = 0x00; c < r->nchildren; c++){
+		rule_entry* child = &r->children[c];
+		long long off = 0x00;
+		while (off + child->len <= plen && !rule_matches_here(data + off, child->pointer, child->len)){ off++; }
+		if (off + child->len > plen){ return 0; }
+	}
+	return 1;
+}
 
-	int number_ipv4_packets_parsed = 0x00;
+inline bool is_this_an_encrypted_protocol(struct iphdr* l3, void* pl4){
+	bool return_result = false;
+	
+	switch(l3->protocol){
+		case IPPROTO_TCP:
+	
+			struct tcphdr* l4_tcp = pl4;
+
+			if (my_ntohs(l4_tcp->source) == HTTPS_PORT || my_ntohs(l4_tcp->dest) == HTTPS_PORT){ // https, rtsp
+				// skip goto after the 1000 pcap while loop?
+				return_result = true;
+
+			}
+			else if (my_ntohs(l4_tcp->source) == RTSP_PORT || my_ntohs(l4_tcp->dest) == RTSP_PORT){
+				return_result = true;
+
+				// skip goto after the 1000 pcap while loop?
+			}
+			else if (my_ntohs(l4_tcp->source) == SIP_OVER_TLS || my_ntohs(l4_tcp->dest) == SIP_OVER_TLS){
+				return_result = true;
+
+				// skip goto after the 1000 pcap while loop?
+			}      
+			return return_result;  
+  
+		case IPPROTO_UDP:  
+			struct udphdr* l4_udp = pl4;
+			
+			//  DOHS
+			if (my_ntohs(l4_udp->source) == DOH_PORT || my_ntohs(l4_udp->dest) == DOH_PORT){
+				// skip goto after the 1000 pcap while loop?
+				return_result = true;
+			}
+			else if (my_ntohs(l4_udp->source) == QUIC_PORT || my_ntohs(l4_udp->dest) == QUIC_PORT){
+				return_result = true;
+				// skip goto after the 1000 pcap while loop?
+			}
+			return return_result;  
+
+	
+	}
+}
+
+#include "ids_ahocorasick.h" // CLAUDE: Aho-Corasick engine; must come after rule_entry, QUESTION_MARK_HEX, rule_matches_here() and rule_children_match()
+static ac_automaton ids_ac;  // CLAUDE: the IDS's automaton; main() rebuilds it after every rule fetch
+			     //
+bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_entry* rules){
+
+	int number_ipv4_packets_parsed = 0x00, pervious_rule_index_found = -1, previous_destination_ip = 0x00;
+
 	unsigned char* heap = mmap(NULL, MAX_PACKET_SIZE * 200, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	
-	while (number_ipv4_packets_parsed < 10000){
+	while (number_ipv4_packets_parsed < 100000){
+		begin_while_loop:
 
 		ssize_t n = recvfrom(socket_fd, heap, MAX_PACKET_SIZE, 0x00, NULL, NULL); // We could of provided a new sockaddr_ll for the kernel to populate IE it would of told us if the packets were for us or NOT we know they are not becuase it is a port mirror 
 		if (n < (ssize_t)(sizeof(struct ethhdr) + sizeof(struct iphdr))){ continue; } // error or too short to be IPv4
@@ -338,13 +437,20 @@ bool parse_rulesets(unsigned char* hostname, int socket_fd, int number_of_rulese
 		if (my_ntohs(eth->h_proto) == ETH_P_IP){ // Is this a IPV4 Packet?
 			short l2_len = sizeof(struct ethhdr);
 			struct iphdr* l3 = (struct iphdr*)((unsigned long long)heap + l2_len);
+
 			short l3_len = (short) (l3->ihl * 0x04);
 			if (l3_len < 20 || l2_len + l3_len > n){ continue; } // bogus IP header length
 			
 			unsigned char* new_pointer = (void*)((unsigned long long)l3 + l3_len);
+			
+			if(is_this_an_encrypted_protocol(l3, (void*)new_pointer)){
+				number_ipv4_packets_parsed++;
+				goto begin_while_loop;
+			}
 			switch (l3->protocol){
         		case IPPROTO_ICMP:    
 					puts("ICMP");    
+					// pointer_to_l4 = (void*)l4;
 					break;   // 1
         		case IPPROTO_IGMP:    
 					puts("IGMP");    
@@ -369,7 +475,8 @@ bool parse_rulesets(unsigned char* hostname, int socket_fd, int number_of_rulese
 					break;   // 6
 				}
         		case IPPROTO_UDP:     
-					puts("UDP");    
+					puts("UDP");   
+					//pointer_to_l4 = (void*)l4;
 	       			break;   // 17
         		case IPPROTO_IPV6:    
 					puts("IPv6-in-IPv4"); 
@@ -403,52 +510,46 @@ bool parse_rulesets(unsigned char* hostname, int socket_fd, int number_of_rulese
 					printf("Unknown");
 					break;
     		}
-
-			//printf("starting p: %p", starting_point_of_yara_scanning);
-			//printf("scan for x bytes: %lld", scan_for_how_many_bytes);
-
+			
 			if (starting_point_of_yara_scanning != NULL && scan_for_how_many_bytes > 0){
-				for (int r = 0x00; r < number_of_rulesets; r++){ // for all rulesets 
-					short len_of_current_rule = rules[r].len;
-					unsigned char* ruleset = rules[r].pointer; 
-					if (len_of_current_rule <= 0 || len_of_current_rule > scan_for_how_many_bytes){ continue; }
-
-					// slide the rule across EVERY offset, so a match that straddles a chunk boundary is not missed
-					for (long long off = 0x00; off <= scan_for_how_many_bytes - len_of_current_rule; off++){
+				int ac_hit = ac_scan(&ids_ac, starting_point_of_yara_scanning, scan_for_how_many_bytes); // CLAUDE: one pass finds the lowest-numbered matching rule, or -1
+				if (ac_hit >= 0){ // CLAUDE: ac_scan already checked the whole rule at the spot it matched, so alert on that rule directly
+					if ((pervious_rule_index_found == -1 || pervious_rule_index_found != ac_hit) || previous_destination_ip != (int)l3->daddr){ // Ensure no repreated rules hit
 						
-						if (rule_matches_here(starting_point_of_yara_scanning + off, ruleset, len_of_current_rule)){
-							unsigned char* http_header = mmap(NULL, MAX_SIZE_HTTP_POST_REQUEST, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); 
-							
-							unsigned char p1[] = "POST /webhook/ids HTTP/1.1\r\nHost:	";
-							unsigned char p2[] = "\r\nContent-Type: application/json\r\n";
-							
-							unsigned char* strs[] = {p1, hostname, p2, content_len, http_header_ending};
-							
-							int total_len = http_header_builder(http_header, 5, 4096, strs);
-							
-							unsigned char rules[][MAX_SIZE_OF_VALUE] = {0x00};
-							unsigned char keys[][MAX_SIZE_OF_KEY] = {0x00};
+						short len_of_current_rule = rules[ac_hit].len;
+						unsigned char* ruleset = rules[ac_hit].pointer;
+						int rule_index = rules[ac_hit].index; // read before the local rules[] below hides the rule table
+						unsigned char* http_header = mmap(NULL, MAX_SIZE_HTTP_POST_REQUEST, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); 
+						
+						unsigned char p1[] = "POST /webhook/ids HTTP/1.1\r\nHost:	";
+						unsigned char p2[] = "\r\nContent-Type: application/json\r\n";
+						
+						unsigned char* strs[] = {p1, hostname, p2, content_len, http_header_ending};
+						
+						int total_len = http_header_builder(http_header, 5, 4096, strs);
+						
+						unsigned char rules[][MAX_SIZE_OF_VALUE] = {0x00};
+						unsigned char keys[][MAX_SIZE_OF_KEY] = {0x00};
 
-							my_mem_cpy(rules[0x00], ruleset, len_of_current_rule); 
+						snprintf((char*)rules[0x00], MAX_SIZE_OF_VALUE, "%d", rule_index); // rulesrv looks the rule up by its position
 
-							unsigned char key[] = "rule";
-							my_mem_cpy(keys[0x00], key, my_str_len(key));
-							printf("\n");
-							for (int lam = 0x00; lam < len_of_current_rule; lam++) {
-								printf("%c", ruleset[lam]);
-							} 
-							printf("\n");
+						unsigned char key[] = "rule";
+						my_mem_cpy(keys[0x00], key, my_str_len(key));
+						printf("\n");
+						for (int lam = 0x00; lam < len_of_current_rule; lam++) {
+							printf("%c", ruleset[lam]);
+						} 
+						printf("\n");
 
-							post_request_to_webhook(http_header, total_len, rules, keys, 0x01);
-							printf("\n After Post \n");
-							munmap(http_header, MAX_SIZE_HTTP_POST_REQUEST);
-							goto next_packet; // one alert per rule per packet
-						}
+						post_request_to_webhook(http_header, total_len, rules, keys, 0x01);
+						printf("\n After Post \n");
+						munmap(http_header, MAX_SIZE_HTTP_POST_REQUEST);
+						pervious_rule_index_found = ac_hit; 
+						previous_destination_ip = l3->daddr;
 					}
 				}
 			}
-			next_packet:
-				number_ipv4_packets_parsed++; // Incriment After Parsing ofc
+			number_ipv4_packets_parsed++; // Incriment After Parsing ofc
 		} 
 	}
 	munmap(heap, MAX_PACKET_SIZE * 200); // main() calls this in a loop, so free it every time
@@ -460,27 +561,28 @@ int main(){
 	long long time_val1 = 0x00, time_val2 = 0x00;
 
 	unsigned char* hostname = mmap(NULL, MAX_SIZE_HOSTNAME, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	rule_entry* rules = mmap(NULL, sizeof(rule_entry) * MAX_NUMBER_OF_RULES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); // Store 1000 rules 
-	unsigned char* rule_content = mmap(NULL, MAX_LEN_OF_RULESET * MAX_NUMBER_OF_RULES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	rule_entry* primary_rules = mmap(NULL, sizeof(rule_entry) * MAX_NUMBER_OF_PARENT_RULES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); // Store 1000 rules 
+
+	unsigned char* rule_content = mmap(NULL, MAX_LEN_OF_PARENT_RULESET * MAX_NUMBER_OF_PARENT_RULES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	
+	rule_entry* child_rules = mmap(NULL, sizeof(rule_entry) * MAX_NUMBER_OF_PARENT_RULES * MAX_NUMBER_OF_CHILD_RULESETS, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); // child bytes live in rule_content with the parents'
+
 
 	fetch_hostname(hostname);
 	socket_fd = configure_network_tap(hostname);
 	time_val2 = (long long)time(NULL);
 	int number_of_rulesets = 0x00;
-	
-	printf("\nHere\n");
-	
+		
 	while (true){
-
 		if ((time_val1 + 1800) <= time_val2){
 			time_val1 = time_val2;
 			printf("Within if!\n");
-			number_of_rulesets = fetch_rulesets(hostname, rules, rule_content);
-
+			number_of_rulesets = fetch_rulesets(hostname, primary_rules, child_rules, rule_content);
+			ac_build(&ids_ac, primary_rules, number_of_rulesets); // CLAUDE: rebuild the automaton for the fresh rules
 		}else{
 			time_val2 = (long long)time(NULL);
 			printf("Parsing Rulesets\n");
-			parse_rulesets(hostname, socket_fd, number_of_rulesets, rules);
+			parse_rulesets(hostname, socket_fd, primary_rules);
 		}
 	}
 } 

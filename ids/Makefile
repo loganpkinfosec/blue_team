@@ -19,7 +19,7 @@ LDLIBS  += $(SSL_LIBS)
 
 all: $(TARGET)
 
-$(TARGET): $(SRC)
+$(TARGET): $(SRC) ids_ahocorasick.h # CLAUDE: rebuild when the Aho-Corasick header changes too
 	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
 
 debug: CFLAGS := -O0 -g3 -fsanitize=address,undefined -std=gnu11 -Wall -Wextra $(SSL_CFLAGS)

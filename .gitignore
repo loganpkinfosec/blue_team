@@ -12,3 +12,6 @@ ids/ahocorasick-c/ahocorasick
 __pycache__/
 *.pyc
 *.swp
+
+# Rapid7 alert exports: private data, and alerts_all.jsonl is over GitHub's 100 MB limit
+rule_sets/exports/
