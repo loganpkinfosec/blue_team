@@ -1,0 +1,14 @@
+VAWA self-petitions (Form I-360) make up about 0.5% of all USCIS filings. You said "percentile", but I've read that as percentage. The latest full-year data is for FY 2023:
+
+┌───────────────────────────────┬──────────────────────┬───────────────────┬──────────┐
+│          Compared to          │     VAWA FY 2023     │       Total       │  VAWA    │
+│                               │                      │                   │  share   │
+├───────────────────────────────┼──────────────────────┼───────────────────┼──────────┤
+│ All USCIS filings, every form │ 50,900 received      │ 10.97 million     │ ~0.46%   │
+│  type                         │                      │                   │          │
+├───────────────────────────────┼──────────────────────┼───────────────────┼──────────┤
+│ Family petitions (I-130)      │ 50,900 received      │ 924,400           │ ~5.5%    │
+├───────────────────────────────┼──────────────────────┼───────────────────┼──────────┤
+│ Green cards issued that year  │ ~7,800 VAWA          │ roughly 1 million │ under 1% │
+│ (approximate)                 │ petitions approved   │  or more          │          │
+└───────────────────────────────┴──────────────────────┴───────────────────┴──────────┘

@@ -3,6 +3,7 @@
 $r1 = {7F 45 4C 46 02 01 01 00 00 00 00 00 00 00 00 00 02 00 ?? ?? 01 00 00 00 78 00 40 00 00 00 00 00 40 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 40 00 38 00 01 00 00 00 00 00 00 00 01 00 00 00 07 00 00 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 00 00 00 00 40 00 00 00 00 00 ?? ?? 00 00 00 00 00 00 ?? ?? 00 00 00 00 00 00 00 10 00 00 00 00 00 00}#2026/12/01 meterpreter elf header;9
 $r2 = {FF 6A 09 58 99} {0F 05 48 85 C0}#shellcode (raw not static elf header) default no encoders linux/x64/meterpreter/reverse_tcp;9
 $r3 = {66 81 3F ?? ??} {74 07} {80 3E ??} { 5B 53 5F } {B0 ??} #x64_xor_dynamic meterpreter decoder 2026/12;9  
+$r4 = {} ;9
 
 $r1 = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"#EICAR File;1
 $r2 = "\x0F\xB7\xD2JS\x8B\xD9\x83\xFA\x04w6\xFF$" {B1 ?? 30 88 ?? ?? ?? ?? 40 3D 28 01 00 00 7C F2}#GCTI CobaltStrike_Resources_Beacon_Dll_v1_44: Cobalt Strike's resources/beacon.dll Version 1.44;6
