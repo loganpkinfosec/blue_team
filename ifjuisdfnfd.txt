@@ -1,0 +1,60 @@
+== 1. Distinct caseType values in caseWorkflow.finalized ==
+  'I-130'
+  'I-130/601/AOS'
+  'I-130/AOS'
+  'I-485'
+  'I-765'
+  'I-90'
+  'N-600'
+  'NATZ'
+  'TN Visa'
+  'U-Visa'
+  'VAWA CHILD'
+  'VAWA DIVORCE'
+  'VAWA I-751'
+  'VAWA PARENT'
+  'VAWA SPOUSE'
+  'VAWA Step-child'
+  'VAWA WIDOW'
+
+== 2. VAWA vs Other ==
+  group  cases
+  VAWA   17094
+  Other  8705
+
+== 3. Finalized cases by caseType ==
+  caseType         cases
+  VAWA CHILD       12829
+  None             6573
+  VAWA SPOUSE      3878
+  I-765            1699
+  VAWA Step-child  317
+  I-130            229
+  I-90             68
+  I-130/AOS        59
+  NATZ             52
+  VAWA DIVORCE     35
+  VAWA PARENT      19
+  U-Visa           13
+  I-130/601/AOS    8
+  VAWA I-751       8
+  VAWA WIDOW       8
+  N-600            2
+  I-485            1
+  TN Visa          1
+
+== 4. Signed clients by case type (meneses_db) ==
+  case type                             clients
+  (no case type)                        16854
+  I-360 VAWA-CHILD                      8318
+  I-360 VAWA-SPOUSE                     2897
+  I-130 Petition for Alien Relative     281
+  I-90 Replace Permanent Resident Card  27
+  I-360 VAWA-STEPCHILD                  19
+  N-400 Naturalization                  19
+  I-360 VAWA-DIVORCE                    5
+  I-360 VAWA-PARENT                     4
+  U VISA Victim of Certain Crimes       3
+  I-751 Remove Conditions on Residence  2
+  I-360 VAWA-WIDOW                      2
+  Immigration Court                     1
