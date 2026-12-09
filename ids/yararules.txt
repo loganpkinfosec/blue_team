@@ -13,7 +13,11 @@ $r9 = "VirtualProtectEx" "LoadLibrary" "GetProcAddress" "VirtualAlloc"#Malious c
 $r9 = "VirtualProtectEx" "LoadLibrary" "GetProcAddress" "VirtualAlloc" "CreateThread"#Malious combination of strings;9
 $r9 = "VirtualProtectEx" "LoadLibrary" "RtlMoveMemory" "GetProcAddress" "VirtualAlloc" "CreateThread"#Malious combination of strings;9
 $r10 = "sqlmap" "https://sqlmap.org" #Detect SQLMAP easy mode user agent;9
-$r11 = "' ORDER BY 100 --"#potential sql injection;5
+$r10 = "&Ovxs=5082%20AND%201%3D1%20UNION%20ALL%20SELECT%201%2CNULL%2C%27%3Cscript%3Ealert%28%22XSS%22%29%3C%2Fscript%3E%27%2Ctable_name%20FROM%20information_schema.tables%20WHERE%202%3E1--%2F%2A%2A%2F%3B%20EXEC%20xp_cmdshell%28%27cat%20..%2F..%2F..%2Fetc%2Fpasswd%27%29%23" #Detect SQLMAP easy mode user agent;9
+$r11 = "' ORDER BY" "--"#potential sql injection;5
+$r11 = "` ORDER BY" "--"#potential sql injection;5
+
+
 
 $r1 = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"#EICAR File;1
 $r2 = "\x0F\xB7\xD2JS\x8B\xD9\x83\xFA\x04w6\xFF$" {B1 ?? 30 88 ?? ?? ?? ?? 40 3D 28 01 00 00 7C F2}#GCTI CobaltStrike_Resources_Beacon_Dll_v1_44: Cobalt Strike's resources/beacon.dll Version 1.44;6

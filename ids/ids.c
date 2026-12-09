@@ -55,6 +55,8 @@
 #define RTSP_PORT 554
 #define DOH_PORT 853
 #define SIP_OVER_TLS 5061
+#define TLS_SNI_CLIENT_HELLO_HANDSHAKE 0x16
+#define OFFSET_TO_TLS_SNI_HEADER 0x81 
 
 
 typedef struct rule_entry {
@@ -68,7 +70,9 @@ typedef struct rule_entry {
 const unsigned char space[] = {0x20, 0x00};
 const unsigned char http_header_ending[] = "Connection: close\r\n\r\n";	
 const unsigned char content_len[] = "Content-Length:       \r\n"; // 16 Value offset 6 spaces for \r\n 
-const unsigned char if_name[] = "enp1s0"; // THIS WILL HAVE TO BE MANNULLY DEFINED 
+const unsigned char if_name[] = "eth0"; // THIS WILL HAVE TO BE MANNULLY DEFINED 
+
+// enp1s0
 
 long long my_str_len(void* p){
 	unsigned char* str = p; 
@@ -306,6 +310,9 @@ int populate_rulesets(unsigned char* heap, unsigned char* heap_that_will_contain
 	return number_of_rules_stored;
 }
 
+
+
+
 int fetch_rulesets(unsigned char* hostname, rule_entry* rule_sets, rule_entry* child_rules, unsigned char* rule_content){
 	
 	unsigned char p1[] = "GET /rules/ids HTTP/1.1\r\nHost:	";
@@ -371,6 +378,27 @@ int rule_children_match(rule_entry* r, unsigned char* data, long long plen){
 	return 1;
 }
 
+void track_tls_snis_and_clear_text_http_domains(struct tcphdr* l4){
+	char* start_of_L7;
+	int i = 0x00;
+	short l4_len = l4->doff * 4;
+	char sni[256] = {0x00};
+
+	start_of_L7 = (char*)((unsigned long long)l4 + l4_len); 
+	
+	if (start_of_L7[0x00] == TLS_SNI_CLIENT_HELLO_HANDSHAKE){
+		for (;i < sizeof(sni); i++){
+			char c = (char)(i + (size_t)start_of_L7 + OFFSET_TO_TLS_SNI_HEADER);
+			
+			if (c == 0x00){
+				break;
+			}
+
+			sni[i] = c;	
+		} 
+	}
+}
+
 inline bool is_this_an_encrypted_protocol(struct iphdr* l3, void* pl4){
 	bool return_result = false;
 	
@@ -381,6 +409,8 @@ inline bool is_this_an_encrypted_protocol(struct iphdr* l3, void* pl4){
 
 			if (my_ntohs(l4_tcp->source) == HTTPS_PORT || my_ntohs(l4_tcp->dest) == HTTPS_PORT){ // https, rtsp
 				// skip goto after the 1000 pcap while loop?
+				track_tls_snis_and_clear_text_http_domains(l4_tcp);
+
 				return_result = true;
 
 			}
