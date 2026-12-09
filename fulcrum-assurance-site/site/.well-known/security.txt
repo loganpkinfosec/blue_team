@@ -1,0 +1,13 @@
+# security.txt for fulcrumassurance.com (RFC 9116)
+#
+# [PLACEHOLDER] Confirm this mailbox exists and is monitored before launch.
+Contact: mailto:security@fulcrumassurance.com
+#
+# [PLACEHOLDER] Expires must be updated before this date. RFC 9116 recommends
+# setting it less than one year ahead.
+Expires: 2027-11-30T23:59:59.000Z
+Preferred-Languages: en
+Canonical: https://fulcrumassurance.com/.well-known/security.txt
+#
+# [PLACEHOLDER] Optional: publish an OpenPGP key and uncomment.
+# Encryption: https://fulcrumassurance.com/.well-known/pgp-key.txt

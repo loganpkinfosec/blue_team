@@ -3,7 +3,7 @@
 Commands to run the Fulcrum Assurance website (fulcrumassurance.com) locally and in production.
 The site is a static HTML/CSS site served by three hardened containers.
 
-- **Code location:** `/home/user/fulcrum-assurance-site/`. Run every command below from that folder.
+- **Code location:** `/home/user/behemoth/fulcrum-assurance-site/`. Run every command below from that folder.
 - **Full reference:** `README.md` in that folder (architecture, security settings, placeholders).
 
 ```
@@ -52,7 +52,7 @@ alias dcl='sudo docker compose --env-file .env.local'
 ## 1. Quick look: pages only (no Docker)
 
 ```sh
-cd /home/user/fulcrum-assurance-site
+cd /home/user/behemoth/fulcrum-assurance-site
 python3 -m http.server 8000 --bind 127.0.0.1 --directory site
 # open http://127.0.0.1:8000/   (Ctrl-C to stop)
 ```
@@ -64,7 +64,7 @@ Good for checking content and layout. Security headers and the styled 404 page o
 ## 2. Full stack locally (localhost only, self-signed certificate)
 
 ```sh
-cd /home/user/fulcrum-assurance-site
+cd /home/user/behemoth/fulcrum-assurance-site
 cp .env.local.example .env.local                                   # first time only
 
 sudo docker compose --env-file .env.local up -d --build            # build and start

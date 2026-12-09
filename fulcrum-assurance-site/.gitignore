@@ -1,0 +1,11 @@
+# Local settings and anything that could hold secrets
+.env
+.env.local
+*.pem
+*.key
+*.crt
+
+# Editor and OS noise
+.DS_Store
+*.swp
+__pycache__/

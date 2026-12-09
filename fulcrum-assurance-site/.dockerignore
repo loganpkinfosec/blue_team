@@ -1,0 +1,10 @@
+# Keep secrets and tooling out of the image build context.
+.env
+.env.*
+.git
+.gitignore
+README.md
+tools/
+**/__pycache__
+*.pem
+*.key

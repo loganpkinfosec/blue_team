@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 64 240 100" width="240" height="100" role="img" aria-labelledby="t d">
+  <title id="t">Fulcrum Assurance mascot</title>
+  <desc id="d">An armadillo stands on the long end of a lever. A heavy weight marked RISK sits on the short end, and the lever balances on a small fulcrum.</desc>
+  <defs>
+    <clipPath id="shell">
+      <path d="M22 112 C22 86 38 73 52 73 C67 73 82 86 82 112 Z"/>
+    </clipPath>
+  </defs>
+  <!-- ground -->
+  <path d="M14 158 H226" stroke="#9AAAB6" stroke-width="2" stroke-linecap="round"/>
+  <!-- fulcrum -->
+  <polygon points="156,124 137,158 175,158" fill="#F2A900"/>
+  <!-- lever -->
+  <rect x="6" y="118" width="228" height="6" rx="3" fill="#13293D"/>
+  <!-- the weight -->
+  <path d="M194 77 A8 8 0 0 1 210 77" fill="none" stroke="#13293D" stroke-width="5" stroke-linecap="round"/>
+  <polygon points="183,77 221,77 229,118 175,118" fill="#13293D"/>
+  <text x="202" y="104" font-family="Bahnschrift, 'DIN Alternate', 'Arial Narrow', Arial, sans-serif" font-weight="700" font-size="14" letter-spacing="1.5" fill="#FFFFFF" text-anchor="middle">RISK</text>
+  <!-- armadillo: tail -->
+  <path d="M27 103 C17 105 9 110 2 117 C11 114 19 112 28 111 Z" fill="#13293D"/>
+  <!-- legs -->
+  <rect x="28" y="106" width="8" height="12" rx="2.5" fill="#13293D"/>
+  <rect x="40" y="106" width="8" height="12" rx="2.5" fill="#13293D"/>
+  <rect x="60" y="106" width="8" height="12" rx="2.5" fill="#13293D"/>
+  <rect x="71" y="106" width="8" height="12" rx="2.5" fill="#13293D"/>
+  <!-- ear (behind head) -->
+  <ellipse cx="85" cy="87" rx="3.6" ry="6.5" transform="rotate(-22 85 87)" fill="#13293D"/>
+  <!-- head and snout -->
+  <path d="M76 93 C84 87 94 90 100 98 L112 105 C108 108.5 99 110 90 109 C83 108 78 104 76 100 Z" fill="#13293D"/>
+  <circle cx="92" cy="97.5" r="1.9" fill="#FFFFFF"/>
+  <!-- shell -->
+  <path d="M22 112 C22 86 38 73 52 73 C67 73 82 86 82 112 Z" fill="#13293D"/>
+  <g clip-path="url(#shell)" stroke="#F2A900" stroke-width="1.8">
+    <path d="M41 70 V112"/>
+    <path d="M47.5 70 V112"/>
+    <path d="M54 70 V112"/>
+    <path d="M60.5 70 V112"/>
+  </g>
+  <path d="M22.5 108 H81.5" stroke="#F2A900" stroke-width="2"/>
+</svg>

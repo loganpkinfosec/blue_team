@@ -1,0 +1,124 @@
+# Fulcrum Assurance website.
+#
+#   Internet --80/443--> proxy (TLS, headers, rate limits) --internal--> web (static files)
+#                          ^ shared volumes (certs, ACME webroot)
+#                        certbot (Let's Encrypt, renewal) --egress--> Let's Encrypt
+#
+# Works with "docker compose" and with Podman ("podman compose" / podman-compose).
+# Settings come from .env (copy .env.example). See README.md.
+name: fulcrum-assurance
+
+# Hardening shared by every service.
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  web:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      args:
+        NGINX_VERSION: ${NGINX_VERSION:-1.28.0}
+    user: "101:101"
+    tmpfs:
+      - /tmp:size=16m
+    networks: [backend]          # internal only: no published ports, no internet access
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 64m
+    cpus: 0.5
+    pids_limit: 64
+
+  proxy:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: proxy/Dockerfile
+      args:
+        NGINX_VERSION: ${NGINX_VERSION:-1.28.0}
+    user: "101:101"              # no capabilities needed: nginx listens on 8080/8443 inside
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    ports:
+      - "${HTTP_PUBLISH:-80}:8080"
+      - "${HTTPS_PUBLISH:-443}:8443"
+    tmpfs:
+      - /tmp:size=32m
+      - /etc/nginx/conf.d:size=1m   # rendered from proxy/templates at start-up
+    volumes:
+      - acme-webroot:/var/www/certbot:ro
+      - tls:/etc/nginx/tls:ro
+    networks: [frontend, backend]
+    depends_on:
+      web:
+        condition: service_healthy
+      certbot:
+        condition: service_healthy   # healthy once a certificate (even self-signed) exists
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 128m
+    cpus: 1.0
+    pids_limit: 128
+
+  certbot:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: certbot/Dockerfile
+      args:
+        CERTBOT_VERSION: ${CERTBOT_VERSION:-v4.0.0}
+    # Runs as root inside the container, with only CHOWN, so it can hand the
+    # certificate and key to the proxy's unprivileged uid (101). See README.
+    cap_add: [CHOWN]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:?Set LETSENCRYPT_EMAIL in .env}
+      LETSENCRYPT_STAGING: ${LETSENCRYPT_STAGING:-1}
+      LETSENCRYPT_ENABLED: ${LETSENCRYPT_ENABLED:-1}
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - acme-webroot:/var/www/certbot
+      - tls:/tls
+    tmpfs:
+      - /tmp:size=16m
+      - /var/lib/letsencrypt:size=16m
+      - /var/log/letsencrypt:size=16m
+    networks: [egress]           # outbound only, to reach the Let's Encrypt API
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /tls/fullchain.pem && test -s /tls/privkey.pem"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+
+networks:
+  backend:
+    internal: true               # proxy <-> web; no route to the internet
+  frontend: {}                   # published ports of the proxy
+  egress: {}                     # certbot -> Let's Encrypt
+
+volumes:
+  letsencrypt: {}                # certbot account, certificates, renewal config
+  acme-webroot: {}               # HTTP-01 challenge files
+  tls: {}                        # the certificate and key the proxy actually loads
