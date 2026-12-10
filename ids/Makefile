@@ -2,10 +2,12 @@
 # Debug build (-O0 -g):   make debug
 # Let it sniff w/o root:  sudo make setcap
 # Run it:                 make run
+# Test the WebSocket:     make test-ws
+# Rule server:            python3 src/rulesrv.py   (from this folder: it reads cert.pem, key.pem, yararules.txt here)
 
 CC      ?= gcc
 TARGET  := ids
-SRC     := ids.c
+SRC     := src/ids.c
 
 # OpenSSL flags come from pkg-config; fall back to the plain libs if it's missing
 SSL_CFLAGS := $(shell pkg-config --cflags openssl 2>/dev/null)
@@ -15,11 +17,11 @@ CFLAGS  ?= -O2
 CFLAGS  += -std=gnu11 -Wall -Wextra -pthread $(SSL_CFLAGS) # CLAUDE: -pthread for the encrypted worker thread
 LDLIBS  += $(SSL_LIBS) -pthread
 
-.PHONY: all debug run setcap clean
+.PHONY: all debug run setcap clean test-ws
 
 all: $(TARGET)
 
-$(TARGET): $(SRC) ids_ahocorasick.h parse_tls_sni.c multi_thread.c # CLAUDE: rebuild when an included file changes too
+$(TARGET): $(SRC) src/ids_ahocorasick.h src/parse_tls_sni.c src/multi_thread.c src/web_socket.c # CLAUDE: rebuild when an included file changes too
 	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
 
 debug: CFLAGS := -O0 -g3 -fsanitize=address,undefined -std=gnu11 -Wall -Wextra -pthread $(SSL_CFLAGS)
@@ -34,5 +36,10 @@ setcap: $(TARGET)
 run: $(TARGET)
 	./$(TARGET)
 
+# CLAUDE: web_socket.c against rulesrv.py's handler on 127.0.0.1:18443, with throwaway certs; no root needed
+test-ws: src/test_web_socket.c src/web_socket.c
+	$(CC) -O0 -g3 -fsanitize=address,undefined -std=gnu11 -Wall -Wextra $(SSL_CFLAGS) -DWEB_SOCKET_PORT='"18443"' -o test_web_socket $< $(SSL_LIBS)
+	python3 src/test_web_socket.py
+
 clean:
-	rm -f $(TARGET)
+	rm -f $(TARGET) test_web_socket

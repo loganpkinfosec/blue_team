@@ -1,12 +1,14 @@
 # Secrets / private keys
 *.key
 key.pem
-rule_sets/test_api.py
+rule_sets/src/test_api.py
 
 # Build outputs
 a.out
 ids/ids
+ids/test_web_socket
 ids/ahocorasick-c/ahocorasick
+linux_edr/build/
 
 # Python / editor junk
 __pycache__/

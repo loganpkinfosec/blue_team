@@ -1,1 +1,0 @@
-savedcmd_Module.symvers :=  /usr/lib/modules/7.2.11-1.qubes.fc41.x86_64/build/scripts/mod/modpost -M          -o Module.symvers -n -T modules.order -i /usr/lib/modules/7.2.11-1.qubes.fc41.x86_64/build/Module.symvers -e 

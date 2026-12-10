@@ -66,6 +66,9 @@ static int pre_execve(struct kprobe *p, struct pt_regs *regs)
 		my_strscpy_kernel(kernel_space_path_buffer, "?", SIZE_OF_KERNEL_SPACE_BUFFER);
 	}
 	
+	// Resolve ppid, ppid_fullpath, pid, pid_name, full_path to  (Creating a branch) to append to a tree
+	// current->comm == orginal process that is about to be forked by the fullpath 
+
 	pr_info("execve pid=%d comm=%s path=%s\n", current->pid, current->comm, kernel_space_path_buffer); // Put in dmesg? 
 	return 0;
 }

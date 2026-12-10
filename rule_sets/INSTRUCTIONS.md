@@ -10,7 +10,7 @@ rules, custom log alerts, investigations, and alerts (with full evidences).
 pip install requests
 export R7_API_KEY=...        # Insight platform API key (org or user key)
 export R7_REGION=us3         # optional, default us3
-chmod +x r7_telemetry.py
+chmod +x src/r7_telemetry.py
 ```
 
 The key is read from the environment only — never pass it on the command line.
@@ -25,13 +25,13 @@ Auth is the `x-api-key` header on a shared session.
 ## Commands
 
 ```bash
-./r7_telemetry.py logs                    # list logs + log sets and their IDs
-./r7_telemetry.py events  <log> [-q LEQL] [--hours N | --minutes N] [--lag MIN]
-./r7_telemetry.py volume  <log> [--hours N] [--slices N] [-q where(...)] [--lag MIN]
-./r7_telemetry.py rules   [--set DR] [--active] [--grep TEXT] [--leql] [--json] [--refresh]
-./r7_telemetry.py investigations [--days N] [--status OPEN] [--priority HIGH] [--grep T] [--json]
-./r7_telemetry.py alerts  [--days N | --all] [--status OPEN] [--priority HIGH] [--grep T] [--json]
-./r7_telemetry.py alerts-export OUT.jsonl [--days N | --all] [--workers 8] [--no-details]
+./src/r7_telemetry.py logs                    # list logs + log sets and their IDs
+./src/r7_telemetry.py events  <log> [-q LEQL] [--hours N | --minutes N] [--lag MIN]
+./src/r7_telemetry.py volume  <log> [--hours N] [--slices N] [-q where(...)] [--lag MIN]
+./src/r7_telemetry.py rules   [--set DR] [--active] [--grep TEXT] [--leql] [--json] [--refresh]
+./src/r7_telemetry.py investigations [--days N] [--status OPEN] [--priority HIGH] [--grep T] [--json]
+./src/r7_telemetry.py alerts  [--days N | --all] [--status OPEN] [--priority HIGH] [--grep T] [--json]
+./src/r7_telemetry.py alerts-export OUT.jsonl [--days N | --all] [--workers 8] [--no-details]
 ```
 
 `<log>` is a log **ID** or an **exact** log name (e.g. `"DNS Query"`); `resolve_log`
@@ -56,7 +56,7 @@ matches either. Run `logs` first to find names/IDs.
 ## Library use
 
 ```python
-from r7_telemetry import R7LogSearch
+from r7_telemetry import R7LogSearch   # with rule_sets/src on sys.path
 r7 = R7LogSearch()                                   # reads R7_API_KEY / R7_REGION
 for ev in r7.events(r7.resolve_log("DNS Query"), hours=1):
     ...
@@ -90,7 +90,7 @@ output path. Per-alert detail failures are recorded on the alert as `_details_er
 rather than aborting the run. Progress and a final summary print to stderr.
 
 ```bash
-./r7_telemetry.py alerts-export exports/alerts_all.jsonl --all --workers 8
+./src/r7_telemetry.py alerts-export exports/alerts_all.jsonl --all --workers 8
 # interrupted? re-run the exact same line to resume.
 ```
 
@@ -102,5 +102,5 @@ rather than aborting the run. Progress and a final summary print to stderr.
 - `no log named/ID '...'` — run `logs` to get exact names/IDs.
 - Empty results near "now" — raise `--lag` to account for ingest delay.
 
-> Note: `test_api.py` in this directory hits the VM (`/vm/v4/`) API with a **hardcoded
+> Note: `src/test_api.py` hits the VM (`/vm/v4/`) API with a **hardcoded
 > API key**. Rotate/remove it and scrub it from git history before sharing this repo.

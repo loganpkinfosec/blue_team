@@ -6,10 +6,12 @@ import subprocess
 import sys
 from ast import literal_eval
 from dataclasses import asdict, dataclass
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 import requests
+
+from rulesrv_websocket import WS_PATHS, serve_websocket  # CLAUDE: WebSocket streams from the IDS
 
 CERT_FILE = 'cert.pem'  # server certificate (the IDS trusts this)
 KEY_FILE = 'key.pem'    # server private key
@@ -132,6 +134,8 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body.encode())
 
     def do_GET(self):
+        if urlparse(self.path).path in WS_PATHS:  # CLAUDE
+            return serve_websocket(self)
         if urlparse(self.path).path != '/rules/ids':
             return self.reply(404, 'not found')
         body = '\n'.join([*(r.wire for r in load_rules()), '![%]!'])
@@ -168,6 +172,6 @@ if __name__ == '__main__':
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(CERT_FILE, KEY_FILE)
 
-    srv = HTTPServer(("0.0.0.0", 443), H)
+    srv = ThreadingHTTPServer(("0.0.0.0", 443), H)  # CLAUDE: threads, so an open WebSocket doesn't block rule fetches
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     srv.serve_forever()

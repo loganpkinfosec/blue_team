@@ -56,8 +56,8 @@
 #define DOH_PORT 853
 #define SIP_OVER_TLS 5061
 #define TLS_SNI_CLIENT_HELLO_HANDSHAKE 0x16
-#define OFFSET_TO_TLS_SNI_HEADER 0x81 
-
+#define OFFSET_TO_TLS_SNI_HEADER 0x72 
+#define MAX_LEN_OF_TLS_CLIENT_HELLO_PACKET 18437
 
 typedef struct rule_entry {
 	unsigned char* pointer;
@@ -334,6 +334,7 @@ int fetch_rulesets(unsigned char* hostname, rule_entry* rule_sets, rule_entry* c
 }
 
 
+
 int configure_network_tap(unsigned char* hostname){
 	int socket_fd, if_index;
 
@@ -378,27 +379,11 @@ int rule_children_match(rule_entry* r, unsigned char* data, long long plen){
 	return 1;
 }
 
-void track_tls_snis_and_clear_text_http_domains(struct tcphdr* l4){
-	char* start_of_L7;
-	int i = 0x00;
-	short l4_len = l4->doff * 4;
-	char sni[256] = {0x00};
+#include "ids_ahocorasick.h" // CLAUDE: Aho-Corasick engine; must come after rule_entry, QUESTION_MARK_HEX, rule_matches_here() and rule_children_match()
+#include "parse_tls_sni.c"   // CLAUDE: print_tls_sni()
+#include "multi_thread.c"    // CLAUDE: the worker threads; must come after parse_tls_sni.c
+#include "web_socket.c"      // CLAUDE: web_socket_connect/send/close, the IDS's WebSocket to rulesrv.py
 
-	start_of_L7 = (char*)((unsigned long long)l4 + l4_len); 
-	
-	if (start_of_L7[0x00] == TLS_SNI_CLIENT_HELLO_HANDSHAKE){
-		for (;i < sizeof(sni); i++){
-			char c = (char)(i + (size_t)start_of_L7 + OFFSET_TO_TLS_SNI_HEADER);
-			
-			if (c == 0x00){
-				break;
-			}
-
-			sni[i] = c;	
-		} 
-	}
-	printf("sni: %s", sni);
-}
 
 inline bool is_this_an_encrypted_protocol(struct iphdr* l3, void* pl4){
 	bool return_result = false;
@@ -410,6 +395,11 @@ inline bool is_this_an_encrypted_protocol(struct iphdr* l3, void* pl4){
 
 			if (my_ntohs(l4_tcp->source) == HTTPS_PORT || my_ntohs(l4_tcp->dest) == HTTPS_PORT){ // https, rtsp
 				// skip goto after the 1000 pcap while loop?
+				short l4_len = l4_tcp->doff * 4;
+
+				unsigned char* l7 = (unsigned char*)((size_t)pl4 + l4_len);
+
+				post_packet(&workers[HTTPS_WORKER], l7);
 
 				return_result = true;
 
@@ -444,9 +434,7 @@ inline bool is_this_an_encrypted_protocol(struct iphdr* l3, void* pl4){
 	}
 }
 
-#include "ids_ahocorasick.h" // CLAUDE: Aho-Corasick engine; must come after rule_entry, QUESTION_MARK_HEX, rule_matches_here() and rule_children_match()
-#include "parse_tls_sni.c"   // CLAUDE: print_tls_sni()
-#include "multi_thread.c"    // CLAUDE: the worker threads; must come after parse_tls_sni.c
+
 static ac_automaton ids_ac;  // CLAUDE: the IDS's automaton; main() rebuilds it after every rule fetch
 			     //
 bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_entry* rules){
@@ -460,6 +448,7 @@ bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_entry* rules){
 
 		ssize_t n = recvfrom(socket_fd, heap, MAX_PACKET_SIZE, 0x00, NULL, NULL); // We could of provided a new sockaddr_ll for the kernel to populate IE it would of told us if the packets were for us or NOT we know they are not becuase it is a port mirror 
 		if (n < (ssize_t)(sizeof(struct ethhdr) + sizeof(struct iphdr))){ continue; } // error or too short to be IPv4
+		set_current_packet(heap, n); // CLAUDE: tells post_packet() where this packet ends, so it needs no length
 
 		unsigned char* starting_point_of_yara_scanning = NULL; 
 		long long scan_for_how_many_bytes = 0x00;
@@ -473,10 +462,10 @@ bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_entry* rules){
 			short l3_len = (short) (l3->ihl * 0x04);
 			if (l3_len < 20 || l2_len + l3_len > n){ continue; } // bogus IP header length
 			
-			unsigned char* new_pointer = (void*)((unsigned long long)l3 + l3_len);
+			unsigned char* new_pointer = (void*)((unsigned long long)l3 + l3_len); // L4
 			
 			if(is_this_an_encrypted_protocol(l3, (void*)new_pointer)){
-				post_packet(&workers[ENCRYPTED_WORKER], heap, n); // CLAUDE: copy it to the encrypted worker thread's queue
+				 // CLAUDE: copy it to the encrypted worker thread's queue
 				number_ipv4_packets_parsed++;
 				goto begin_while_loop;
 			}
