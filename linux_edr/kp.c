@@ -16,16 +16,14 @@ MODULE_PARM_DESC(comm, "only log read/write from this process name");
 /* x86_64: __x64_sys_*(const struct pt_regs *regs) -> real args live in *regs->di */
 #define UREGS(r) ((struct pt_regs *)(r)->di)
 
-static struct kprobe kp_read   = { .symbol_name = "__x64_sys_read",   .pre_handler = pre_rw };
-static struct kprobe kp_write  = { .symbol_name = "__x64_sys_write",  .pre_handler = pre_rw };
-static struct kprobe kp_execve = { .symbol_name = "__x64_sys_execve", .pre_handler = pre_execve };
+
 
 bool my_strscpy_kernel(void* pdst_str, void* psrc_str, size_t size_of_buffer){
 	unsigned char* dst_str = pdst_str;
 	unsigned char* src_str = psrc_str;
 	size_t i;
 	
-	if (size == 0x00){
+	if (size_of_buffer == 0x00){
 		return false; 
 	}
 
@@ -63,16 +61,18 @@ static int pre_execve(struct kprobe *p, struct pt_regs *regs)
 	len = min_t(size_t, SIZE_OF_KERNEL_SPACE_BUFFER - 1, PAGE_SIZE - offset_in_page(ufn));
 
 
-	return_value_of_no_fault = copy_from_user_nofault(path, ufn, len); // Copy user space buffer to kernel space buffer ; len is distance from page OR kernel_space_path_buffer_size
+	return_value_of_no_fault = copy_from_user_nofault(kernel_space_path_buffer, ufn, len); // Copy user space buffer to kernel space buffer ; len is distance from page OR kernel_space_path_buffer_size
 	if (return_value_of_no_fault){
-		my_strscpy_kernel(path, "?", SIZE_OF_KERNEL_SPACE_BUFFER);
+		my_strscpy_kernel(kernel_space_path_buffer, "?", SIZE_OF_KERNEL_SPACE_BUFFER);
 	}
 	
-	pr_info("execve pid=%d comm=%s path=%s\n", current->pid, current->comm, path); // Put in dmesg? 
+	pr_info("execve pid=%d comm=%s path=%s\n", current->pid, current->comm, kernel_space_path_buffer); // Put in dmesg? 
 	return 0;
 }
 
-
+static struct kprobe kp_read   = { .symbol_name = "__x64_sys_read",   .pre_handler = pre_rw };
+static struct kprobe kp_write  = { .symbol_name = "__x64_sys_write",  .pre_handler = pre_rw };
+static struct kprobe kp_execve = { .symbol_name = "__x64_sys_execve", .pre_handler = pre_execve };
 
 static struct kprobe *kps[] = { &kp_read, &kp_write, &kp_execve };
 
