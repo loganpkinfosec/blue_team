@@ -74,7 +74,7 @@ const unsigned char if_name[] = "eth0"; // THIS WILL HAVE TO BE MANNULLY DEFINED
 
 // enp1s0
 
-long long my_str_len(void* p){
+static inline long long my_str_len(void* p){
 	unsigned char* str = p; 
 	long long int i = 0x00; // xor rdi, rdi				
 	
@@ -85,7 +85,7 @@ long long my_str_len(void* p){
 	return i; 
 }
 
-void my_zero_fill(void* p, long long len){
+static inline void my_zero_fill(void* p, long long len){
 	unsigned char* buf = p; 
 	while(len--){
 		*buf = 0x00; 
@@ -93,7 +93,7 @@ void my_zero_fill(void* p, long long len){
 	}
 }
 
-void my_mem_cpy(void* pdst, void* psrc, long long len){
+static inline void my_mem_cpy(void* pdst, void* psrc, long long len){
 	unsigned char* dst = pdst; // we are using C no typecast needed
 	unsigned char* src = psrc; 
 	
@@ -103,11 +103,12 @@ void my_mem_cpy(void* pdst, void* psrc, long long len){
 	}
 }
 
-void fetch_hostname(unsigned char* heap){
+static inline void fetch_hostname(unsigned char* heap){
 	gethostname(heap, MAX_SIZE_HOSTNAME);
 }
 
-int http_header_builder(unsigned char* heap, short number_of_strs, long long limiter,  unsigned char* strs[]){
+
+static inline int http_header_builder(unsigned char* heap, short number_of_strs, long long limiter,  unsigned char* strs[]){
 	long long total_len = 0x00;
 	for (int i = 0x00; i < number_of_strs; i++){
 		long long str_len = my_str_len(strs[i]);
@@ -123,7 +124,7 @@ int http_header_builder(unsigned char* heap, short number_of_strs, long long lim
 	return total_len;
 }
 
-void send_request_and_save_response(unsigned char* heap, unsigned char* data, int port, unsigned char* ip){
+static inline void send_request_and_save_response(unsigned char* heap, unsigned char* data, int port, unsigned char* ip){
 	int http_fd = socket(AF_INET, SOCK_STREAM, 0x00);
 
 	struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = my_htons(port), .sin_addr.s_addr = inet_addr(ip) };
@@ -157,7 +158,7 @@ void send_request_and_save_response(unsigned char* heap, unsigned char* data, in
 	SSL_CTX_free(ssl_ctx);   // free the context
 }
 
-long long json_escape(unsigned char* dst, unsigned char* src, long long len){
+static inline long long json_escape(unsigned char* dst, unsigned char* src, long long len){
         long long o = 0x00;
         for (long long i = 0x00; i < len; i++){
                 unsigned char c = src[i];
@@ -168,7 +169,57 @@ long long json_escape(unsigned char* dst, unsigned char* src, long long len){
         return o;
 }
 
-int post_request_builder(unsigned char* out_heap, unsigned char values[][MAX_SIZE_OF_VALUE], unsigned char key[][MAX_SIZE_OF_KEY], int instances){
+
+static inline int build_parent_outline(unsigned char* heap, unsigned char* parent_json){
+	int bytes_wrote = 0x00, len_parent_key;
+
+	my_mem_cpy(heap, "{\"", sizeof("{\"") - 1);
+	bytes_wrote += sizeof("{\"") - 1;
+
+	len_parent_key = my_str_len(parent_json);
+
+	my_mem_cpy((void*)((size_t)heap + bytes_wrote), parent_json, len_parent_key);
+
+	bytes_wrote += len_parent_key;
+
+	my_mem_cpy((void*)((size_t)heap + bytes_wrote), "\":[", sizeof("\":[") - 1);
+
+	bytes_wrote += sizeof("\":[") - 1;
+
+	return bytes_wrote;
+}
+
+// off == 0 writes the {"parent":[ outline first; pass the returned off back in to append the next {...}
+static inline int json_builder(unsigned char* parent_key_pair_value, unsigned char* child_key_pair_values[], size_t number_of_child_key_pair_values, unsigned char* heap, int off){
+	// key_pair_values is only going to be divsiable by two!
+	// {"sni":[{"sni":"github.com","src":"10.0.0.5","dst_ip":"1.1.1.1","dst_port":"443","src_port":"59922"},{"sni":"google.com","src":"10.0.1.5","dst_ip":"8.8.8.8","dst_port":"443","src_port":"51922"}]}
+	if (off == 0x00) off = build_parent_outline(heap, parent_key_pair_value);
+	else heap[off++] = ',';
+
+	heap[off++] = '{';
+	for (size_t i = 0x00; i < number_of_child_key_pair_values; i += 2){
+		if (i) heap[off++] = ',';
+		heap[off++] = '"';
+		my_mem_cpy(heap + off, child_key_pair_values[i], my_str_len(child_key_pair_values[i]));
+		off += my_str_len(child_key_pair_values[i]);
+		my_mem_cpy(heap + off, "\":\"", sizeof("\":\"") - 1);
+		off += sizeof("\":\"") - 1;
+		off += json_escape(heap + off, child_key_pair_values[i + 1], my_str_len(child_key_pair_values[i + 1])); // values (SNI) come off the wire
+		heap[off++] = '"';
+	}
+	heap[off++] = '}';
+	return off;
+}
+
+static inline int json_terminate(unsigned char* heap, int off){
+	heap[off++] = ']';
+	heap[off++] = '}';
+	heap[off] = 0x00; // SSL_write(my_str_len(data)) needs the NUL; not counted in the returned length
+	return off;
+}
+
+
+static inline int post_request_builder(unsigned char* out_heap, unsigned char values[][MAX_SIZE_OF_VALUE], unsigned char key[][MAX_SIZE_OF_KEY], int instances){
 	int total_offset = 0x00;
 	int val_len, key_len;
 	for (int i = 0x00; i < instances; i++){
@@ -198,7 +249,7 @@ int post_request_builder(unsigned char* out_heap, unsigned char values[][MAX_SIZ
 	return total_offset;
 }
 
-void post_request_to_webhook(unsigned char* header, int offset_to_header_base,  unsigned char values[][MAX_SIZE_OF_VALUE], unsigned char keys[][MAX_SIZE_OF_KEY], int itterations){
+static inline void post_request_to_webhook(unsigned char* header, int offset_to_header_base,  unsigned char values[][MAX_SIZE_OF_VALUE], unsigned char keys[][MAX_SIZE_OF_KEY], int itterations){
 	
 	unsigned char* res = mmap(NULL, MAX_LEN_OF_PARENT_RULESET * MAX_NUMBER_OF_PARENT_RULES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); 
 	
@@ -214,7 +265,7 @@ void post_request_to_webhook(unsigned char* header, int offset_to_header_base,  
 	send_request_and_save_response(res, header, 443, RULESET_PROVIDER_IP);
 }
 
-void err_handling(const char* error, unsigned char* hostname){
+static inline void err_handling(const char* error, unsigned char* hostname){
 	unsigned char p1[] = "GET /err/";
     unsigned char p2[] = "HTTP/1.1\r\nHost:	";
 	
@@ -225,7 +276,7 @@ void err_handling(const char* error, unsigned char* hostname){
 }
 
 // '0'-'9' / 'A'-'F' / 'a'-'f' -> 0..15, anything else -> -1
-int hex_nibble(unsigned char c){
+static inline int hex_nibble(unsigned char c){
 	if (c >= '0' && c <= '9'){ return c - '0'; }
 	if (c >= 'A' && c <= 'F'){ return c - 'A' + 10; }
 	if (c >= 'a' && c <= 'f'){ return c - 'a' + 10; }
@@ -236,7 +287,7 @@ int hex_nibble(unsigned char c){
 //   LLLL   = rule length in bytes, 4 hex chars (e.g. 0044 = 68 bytes)
 //   HHHH.. = the rule bytes, 2 hex chars per byte (?? wildcards arrive as 3F)
 // a parent's children follow it as   LLLL;{%};HHHHHH...   lines and go into its slots of child_rules
-int populate_rulesets(unsigned char* heap, unsigned char* heap_that_will_contain_rulesets, rule_entry* rule_sets, rule_entry* child_rules){
+static inline int populate_rulesets(unsigned char* heap, unsigned char* heap_that_will_contain_rulesets, rule_entry* rule_sets, rule_entry* child_rules){
 	long long total_size_of_rulesets = 0x00;
 	int number_of_rules_stored = 0x00;
 	long long delim_len = sizeof(RULE_LEN_DELIMITER) - 1; // sizeof("...") counts the trailing 0x00
@@ -310,10 +361,7 @@ int populate_rulesets(unsigned char* heap, unsigned char* heap_that_will_contain
 	return number_of_rules_stored;
 }
 
-
-
-
-int fetch_rulesets(unsigned char* hostname, rule_entry* rule_sets, rule_entry* child_rules, unsigned char* rule_content){
+static inline int fetch_rulesets(unsigned char* hostname, rule_entry* rule_sets, rule_entry* child_rules, unsigned char* rule_content){
 	
 	unsigned char p1[] = "GET /rules/ids HTTP/1.1\r\nHost:	";
 	unsigned char p2[] = "\r\nConnection: close\r\n\r\n"; // a blank line ends the HTTP headers
@@ -335,7 +383,7 @@ int fetch_rulesets(unsigned char* hostname, rule_entry* rule_sets, rule_entry* c
 
 
 
-int configure_network_tap(unsigned char* hostname){
+static inline int configure_network_tap(unsigned char* hostname){
 	int socket_fd, if_index;
 
 	socket_fd = socket(AF_PACKET, SOCK_RAW, my_htons(ETH_P_ALL)); // AF_PACKET == L2-L7 data!!!  (For now we will only DO ipv4) ; SOCK_RAW == handle headers myself ; htons(ETH_P_ALL) == this means Ipv4, Ipv6, vlan, ARP, LLDP, etc...
@@ -359,7 +407,7 @@ int configure_network_tap(unsigned char* hostname){
 }
 
 // returns 1 if `rule` matches `data` at this exact spot ('?' in a rule matches any byte)
-int rule_matches_here(unsigned char* data, unsigned char* rule, short rule_len){
+static inline int rule_matches_here(unsigned char* data, unsigned char* rule, short rule_len){
 	for (int b = 0x00; b < rule_len; b++){
 		if (rule[b] != QUESTION_MARK_HEX && data[b] != rule[b]){
 			return 0;
@@ -369,7 +417,7 @@ int rule_matches_here(unsigned char* data, unsigned char* rule, short rule_len){
 }
 
 // returns 1 if every child of rule r is somewhere in data. Only runs once r's parent has matched.
-int rule_children_match(rule_entry* r, unsigned char* data, long long plen){
+static inline int rule_children_match(rule_entry* r, unsigned char* data, long long plen){
 	for (int c = 0x00; c < r->nchildren; c++){
 		rule_entry* child = &r->children[c];
 		long long off = 0x00;
@@ -385,7 +433,7 @@ int rule_children_match(rule_entry* r, unsigned char* data, long long plen){
 #include "web_socket.c"      // CLAUDE: web_socket_connect/send/close, the IDS's WebSocket to rulesrv.py
 
 
-inline bool is_this_an_encrypted_protocol(struct iphdr* l3, void* pl4){
+static inline bool is_this_an_encrypted_protocol(struct iphdr* l3, void* pl4){
 	bool return_result = false;
 	
 	switch(l3->protocol){
@@ -437,7 +485,7 @@ inline bool is_this_an_encrypted_protocol(struct iphdr* l3, void* pl4){
 
 static ac_automaton ids_ac;  // CLAUDE: the IDS's automaton; main() rebuilds it after every rule fetch
 			     //
-bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_entry* rules){
+static inline bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_entry* rules){
 
 	int number_ipv4_packets_parsed = 0x00, pervious_rule_index_found = -1, previous_destination_ip = 0x00;
 
@@ -596,6 +644,10 @@ int main(){
 	time_val2 = (long long)time(NULL);
 	int number_of_rulesets = 0x00;
 		
+	web_socket* ws = malloc(sizeof(web_socket));
+
+	connect_to_ids_websocket(ws);
+	
 	while (true){
 		if ((time_val1 + 1800) <= time_val2){
 			time_val1 = time_val2;

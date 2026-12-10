@@ -106,6 +106,7 @@ static inline void web_socket_close(web_socket* ws){
 
 // host: an IP or a domain. uri: the stream's path. 0, or -1 with nothing left open
 static inline int web_socket_connect(web_socket* ws, unsigned char* host, unsigned char* uri){
+
 	memset(ws, 0, sizeof(*ws));
 	ws->fd = -1;
 	signal(SIGPIPE, SIG_IGN); // a write after the server hangs up raises SIGPIPE, which would kill the IDS
@@ -183,5 +184,17 @@ fail:
 	web_socket_close(ws);
 	return -1;
 }
+
+// json builder function
+
+
+static inline void connect_to_ids_websocket(web_socket* ws){
+	int connected = -1; 
+	do{
+		connected = web_socket_connect(ws, (unsigned char*)"3.91.194.13", (unsigned char*)"/ids/websocket");
+		sleep(1); // breathe
+	} while (connected != 0x00);
+}
+
 
 #endif // WEB_SOCKET_C
