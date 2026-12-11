@@ -16,7 +16,7 @@ $r10 = "sqlmap" "https://sqlmap.org" #Detect SQLMAP easy mode user agent;9
 $r10 = "&Ovxs=5082%20AND%201%3D1%20UNION%20ALL%20SELECT%201%2CNULL%2C%27%3Cscript%3Ealert%28%22XSS%22%29%3C%2Fscript%3E%27%2Ctable_name%20FROM%20information_schema.tables%20WHERE%202%3E1--%2F%2A%2A%2F%3B%20EXEC%20xp_cmdshell%28%27cat%20..%2F..%2F..%2Fetc%2Fpasswd%27%29%23" #Detect SQLMAP easy mode user agent;9
 $r11 = "' ORDER BY" "--"#potential sql injection;5
 $r11 = "` ORDER BY" "--"#potential sql injection;5
-
+$r12 = "Net.WebClient" "'/..%20/" #ASPX RCE Attempt CVE-2026-142749;9
 
 
 $r1 = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"#EICAR File;1
