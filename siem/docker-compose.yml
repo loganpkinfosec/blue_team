@@ -1,0 +1,56 @@
+# SIEM: MongoDB + HTTPS API/GUI.   Setup:  ./gen-env.sh && sudo docker compose up -d --build
+name: siem
+
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    command: ["--noscripting"]          # no server-side JavaScript ($where, $function)
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?run ./gen-env.sh}
+      MONGO_PASSWORD: ${MONGO_PASSWORD:?run ./gen-env.sh}
+      MONGO_RO_PASSWORD: ${MONGO_RO_PASSWORD:?run ./gen-env.sh}
+    volumes:
+      - mongo-data:/data/db
+      - ./mongo:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    # not published: only the siem service talks to MongoDB
+
+  siem:
+    build: ./server
+    hostname: siem
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "${SIEM_BIND:-0.0.0.0}:${SIEM_PORT:-8443}:8443"
+    environment:
+      MONGO_HOST: mongo
+      MONGO_PASSWORD: ${MONGO_PASSWORD}
+      MONGO_RO_PASSWORD: ${MONGO_RO_PASSWORD}
+      SIEM_PUBLIC_URL: ${SIEM_PUBLIC_URL:-}
+      SIEM_TLS_SANS: ${SIEM_TLS_SANS:-}
+      SIEM_MAX_BODY_BYTES: ${SIEM_MAX_BODY_BYTES:-1048576}
+      SIEM_LOG_NAME: ${SIEM_LOG_NAME:-siem}
+      SIEM_LOG_LEVEL: ${SIEM_LOG_LEVEL:-INFO}
+      SIEM_RULE_LAG_SECONDS: ${SIEM_RULE_LAG_SECONDS:-10}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-loganpkinfosec@gmail.com}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-siem@loganklein.tech}
+      SMTP_SERVER: ${SMTP_SERVER:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_TLS: ${SMTP_TLS:-tls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_HELO: ${SMTP_HELO:-}
+    volumes:
+      - siem-certs:/certs
+
+volumes:
+  mongo-data:
+  siem-certs:

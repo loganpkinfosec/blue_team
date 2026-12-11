@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SIEM Console</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="dot"></span>siem</div>
+  <nav id="tabs">
+    <button data-tab="logs" class="active">Log Search</button>
+    <button data-tab="alerts">Alerts <span id="badge-alerts" class="badge" hidden></span></button>
+    <button data-tab="rules">Detection Rules</button>
+    <button data-tab="webhooks">Data Collectors</button>
+  </nav>
+  <div id="stats" class="stats"></div>
+</header>
+
+<main>
+  <!-- ======================= LOG SEARCH ======================= -->
+  <section id="tab-logs" class="tab active">
+    <div class="ls-layout">
+      <!-- left: log sources -->
+      <aside class="ls-sources" id="ls-sources">
+        <div class="ls-sources-head">
+          <span>Log Sources</span>
+          <button type="button" id="src-clear" class="linkbtn">Clear</button>
+        </div>
+        <div id="src-count" class="ls-sel muted"></div>
+        <input type="search" id="src-filter" placeholder="Filter sources" autocomplete="off">
+        <ul id="src-list" class="src-list"></ul>
+      </aside>
+
+      <!-- right: workspace -->
+      <div class="ls-main">
+        <form id="log-form" class="querybar">
+          <div class="q-row">
+            <input type="text" id="log-q" class="query-input mono" autocomplete="off"
+                   placeholder='where(action="login_failed" AND src_ip="10.0.0.5")   ·   free text also works'>
+            <label class="sort" title="Sort order">
+              <select id="log-sort">
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+              </select>
+            </label>
+            <label>Range
+              <select id="log-range">
+                <option value="900">Last 15 minutes</option>
+                <option value="3600">Last hour</option>
+                <option value="86400" selected>Last 24 hours</option>
+                <option value="604800">Last 7 days</option>
+                <option value="2592000">Last 30 days</option>
+                <option value="all">All time</option>
+                <option value="custom">Custom…</option>
+              </select>
+            </label>
+            <button type="submit" class="primary">Run</button>
+          </div>
+          <div class="q-row2">
+            <label class="when">From <input type="datetime-local" step="1" id="log-start"></label>
+            <label class="when">To <input type="datetime-local" step="1" id="log-end"></label>
+            <span class="spacer"></span>
+            <span id="q-error" class="error"></span>
+            <button type="button" id="q-save">Save query</button>
+            <div class="col-menu">
+              <button type="button" id="q-saved-btn" aria-haspopup="true">Saved queries ▾</button>
+              <div id="q-saved-panel" class="col-panel saved-panel" hidden></div>
+            </div>
+            <select id="q-recent" class="dropsel" title="Recent queries"><option value="">Recent…</option></select>
+            <label class="check"><input type="checkbox" id="log-live"> Live (5s)</label>
+          </div>
+        </form>
+
+        <div class="vtabs">
+          <button type="button" data-vtab="data" class="active">Data</button>
+          <button type="button" data-vtab="analysis">Analysis</button>
+          <span class="spacer"></span>
+          <span id="log-stats" class="muted"></span>
+          <button type="button" id="hist-toggle" class="linkbtn">Hide timeline</button>
+        </div>
+
+        <div id="histogram" class="histogram"></div>
+
+        <!-- Data view -->
+        <div id="vtab-data">
+          <div class="resultbar">
+            <span id="log-count" class="muted"></span>
+            <span class="right">
+              <div class="col-menu">
+                <button type="button" id="col-btn">Columns ▾</button>
+                <div id="col-panel" class="col-panel" hidden></div>
+              </div>
+              <span class="pager">
+                <button type="button" id="log-prev">‹ Newer</button>
+                <button type="button" id="log-next">Older ›</button>
+              </span>
+            </span>
+          </div>
+          <div class="table-wrap">
+            <table class="grid" id="log-table">
+              <thead id="log-head"></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Analysis view -->
+        <div id="vtab-analysis" hidden>
+          <form id="analysis-form" class="analysis-builder">
+            <label class="grow">Group by
+              <input id="an-groupby" class="mono" placeholder="action, source_ip" autocomplete="off">
+            </label>
+            <label>Calculate
+              <select id="an-func">
+                <option value="count">count</option>
+                <option value="unique">unique</option>
+                <option value="sum">sum</option>
+                <option value="average">average</option>
+                <option value="min">min</option>
+                <option value="max">max</option>
+              </select>
+            </label>
+            <label id="an-field-wrap" hidden>of field
+              <input id="an-field" class="mono" placeholder="bytes" autocomplete="off">
+            </label>
+            <button type="submit" class="primary">Run analysis</button>
+            <span class="hint">Uses the query, sources and time range above as the filter.</span>
+          </form>
+          <div id="analysis-out"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= ALERTS ======================= -->
+  <section id="tab-alerts" class="tab">
+    <form id="alert-form" class="toolbar">
+      <label>Status
+        <select id="alert-status">
+          <option value="open" selected>Open</option>
+          <option value="acknowledged">Acknowledged</option>
+          <option value="all">All</option>
+        </select>
+      </label>
+      <label>Criticality <select id="alert-crit"><option value="">All</option></select></label>
+      <button type="submit" class="primary">Refresh</button>
+      <span class="spacer"></span>
+      <span id="email-info" class="muted"></span>
+      <button type="button" id="email-test">Send test e-mail</button>
+    </form>
+    <div class="table-wrap">
+      <table class="grid" id="alert-table">
+        <thead><tr><th class="w-time">Triggered</th><th>Criticality</th><th>Rule</th><th>MITRE</th>
+          <th>Summary</th><th>E-mail</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ======================= RULES ======================= -->
+  <section id="tab-rules" class="tab">
+    <div class="toolbar">
+      <button type="button" id="rule-new" class="primary">+ New detection rule</button>
+      <label>Category <select id="rule-cat"><option value="">All</option></select></label>
+      <label>Show
+        <select id="rule-view">
+          <option value="active" selected>Active rules</option>
+          <option value="archived">Archived rules</option>
+        </select>
+      </label>
+      <span class="muted">Regex-only rules run on every ingested event. Rules with a pipeline run on their interval.
+        Disabled and archived rules never run.</span>
+    </div>
+    <div class="table-wrap">
+      <table class="grid" id="rule-table">
+        <thead><tr><th>Name</th><th>Category</th><th>Criticality</th><th>Type</th><th>MITRE</th><th>Scope</th>
+          <th>Enabled</th><th>Last run</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ======================= WEBHOOKS ======================= -->
+  <section id="tab-webhooks" class="tab">
+    <form id="webhook-form" class="card">
+      <h2>Create data collector</h2>
+      <div class="row">
+        <label class="grow">Name <input id="wh-name" required maxlength="128" placeholder="Firewall syslog"></label>
+      </div>
+      <label>Description <textarea id="wh-desc" rows="2" placeholder="What sends to this endpoint and why"></textarea></label>
+      <details>
+        <summary class="muted">Source settings (optional)</summary>
+        <div class="row">
+          <label class="grow">Timestamp field
+            <input id="wh-tsfield" class="mono" maxlength="255" placeholder="(auto: @timestamp, timestamp, time, …)"></label>
+          <label class="grow">Log summary template
+            <input id="wh-summary" class="mono" maxlength="512" placeholder="{user} {action} from {src_ip}"></label>
+        </div>
+      </details>
+      <div class="row">
+        <button type="submit" class="primary">Create endpoint</button>
+        <a href="/api/tls/cert" class="button">Download server certificate</a>
+      </div>
+    </form>
+
+    <div id="wh-secret" class="card secret" hidden>
+      <h2>Endpoint credentials <span class="muted">— the token is shown only once</span></h2>
+      <div class="kv"><span>Ingest URL</span><code id="sec-url"></code><button type="button" data-copy="sec-url">Copy</button></div>
+      <div class="kv"><span>Bearer token</span><code id="sec-token"></code><button type="button" data-copy="sec-token">Copy</button></div>
+      <h3>Test with curl</h3>
+      <pre id="sec-curl"></pre>
+      <h3>Python</h3>
+      <pre id="sec-py"></pre>
+      <button type="button" id="sec-close">I have saved the token</button>
+    </div>
+
+    <div class="table-wrap">
+      <table class="grid" id="webhook-table">
+        <thead><tr><th>Name</th><th>Ingest URL</th><th>Description</th><th>Token</th><th>Events</th>
+          <th>Last event</th><th>Enabled</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<!-- ======================= RULE EDITOR ======================= -->
+<dialog id="rule-dialog">
+  <form id="rule-form" method="dialog">
+    <h2 id="rule-title">New detection rule</h2>
+    <div class="row">
+      <label class="grow">Name <input name="name" required maxlength="128"></label>
+      <label>Category <input name="category" maxlength="64" list="rule-cats" placeholder="e.g. Authentication" autocomplete="off"></label>
+      <datalist id="rule-cats"></datalist>
+      <label>Criticality <select name="criticality"></select></label>
+    </div>
+    <label>Description <textarea name="description" rows="2"></textarea></label>
+    <fieldset>
+      <legend>MITRE ATT&amp;CK tactics</legend>
+      <div id="rule-tactics" class="tactics"></div>
+    </fieldset>
+    <div class="row">
+      <label class="grow">MITRE techniques <input name="mitre_techniques" placeholder="T1071.004, T1568.002"></label>
+      <label>Scope <select name="webhook_id"><option value="">All collectors</option></select></label>
+    </div>
+    <label>Recommended action <textarea name="recommended_action" rows="2"></textarea></label>
+
+    <fieldset>
+      <legend>Detection</legend>
+      <div class="row">
+        <label class="grow">Regex <input name="regex" class="mono" placeholder="(?i)failed (login|password)"></label>
+        <label>Apply regex to field <input name="regex_field" class="mono" placeholder="(whole event)"></label>
+      </div>
+      <div id="rule-examples" class="hint" aria-live="polite"></div>
+      <label><span>Aggregation pipeline (JSON, runs read-only on <code>logs</code>)</span>
+        <textarea name="pipeline" rows="6" class="mono" placeholder='[{"$match": {"payload.action": "login_failed"}},
+ {"$group": {"_id": "$payload.src_ip", "n": {"$sum": 1}}},
+ {"$match": {"n": {"$gte": 10}}}]'></textarea>
+      </label>
+      <p class="hint">Each run already reads only the logs <em>received</em> in its time range (and from the rule's
+        collector), so the pipeline needs no time filter. Placeholders <code>":since"</code>, <code>":until"</code>
+        (that range) and <code>":webhook_id"</code>. Event fields are under <code>payload.</code>; <code>$lookup</code> may read
+        <code>logs</code> and <code>alerts</code>. With a pipeline <em>and</em> regex, the regex filters the returned rows.</p>
+      <div class="row">
+        <label>Mode <select name="mode">
+          <option value="stream">Stream: each log read by one run</option>
+          <option value="window">Window: look back, one alert per group</option>
+        </select></label>
+        <label>Look back (s, window mode) <input name="window_seconds" type="number" min="10" value="300"></label>
+      </div>
+      <div class="row">
+        <label>Run every (s) <input name="interval_seconds" type="number" min="10" value="300"></label>
+        <label>Fire at ≥ rows <input name="threshold" type="number" min="1" value="1"></label>
+        <label>E-mail cooldown (s) <input name="email_cooldown_seconds" type="number" min="0" value="300"></label>
+      </div>
+    </fieldset>
+    <div class="row">
+      <label class="check"><input type="checkbox" name="email_enabled" checked> Send e-mail</label>
+      <label class="check"><input type="checkbox" name="enabled" checked> Enabled</label>
+    </div>
+    <pre id="rule-test-out" hidden></pre>
+    <div class="row actions">
+      <span id="rule-error" class="error"></span>
+      <button type="button" id="rule-test">Test</button>
+      <button type="button" id="rule-cancel">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ======================= WEBHOOK EDITOR ======================= -->
+<dialog id="wh-dialog">
+  <form id="wh-edit-form" method="dialog">
+    <h2 id="wh-edit-title">Edit collector</h2>
+    <label>Name <input name="name" required maxlength="128"></label>
+    <label>Description <textarea name="description" rows="2"></textarea></label>
+    <label>Timestamp field
+      <input name="timestamp_field" class="mono" maxlength="255" placeholder="(auto: @timestamp, timestamp, time, …)"></label>
+    <label>Log summary template
+      <input name="summary_template" class="mono" maxlength="512" placeholder="{user} {action} from {src_ip}"></label>
+    <p class="hint">The timestamp field is a dotted path to the event time (ISO 8601 or epoch). The summary
+      template controls the one-line Event column; <code>{dotted.path}</code> is replaced with the event's
+      value. Without a template the Event column shows <code>message</code> (or the raw JSON).</p>
+    <div class="row actions">
+      <span id="wh-edit-error" class="error"></span>
+      <button type="button" id="wh-edit-cancel">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ======================= PROMPT / CONFIRM ======================= -->
+<dialog id="ask-dialog">
+  <form method="dialog">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text" class="muted"></p>
+    <label id="ask-input-wrap">Name <input id="ask-input" maxlength="128" pattern=".*\S.*" autocomplete="off"></label>
+    <div class="row actions">
+      <button type="button" id="ask-cancel">Cancel</button>
+      <button type="submit" id="ask-ok" value="ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

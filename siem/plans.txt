@@ -1,0 +1,21 @@
+So the idea is to have multible modes:
+    make a hyper dynamic system that enables interoprability within a given environment:
+        a Fulcrum collector:
+            Syslog, webhooks, websockets? 
+            Whats the problem?:
+                well thats a shit ton of overhead, like deploy somthing remotely to the clients on prem just to foward it to you? = Yes, one the compute is on the client, two enables me to foward it to their own SIEM IE a alerting system where the rulesets are not SIEM defined yes that is it. How do we create a system that does not rely on querying the SIEM for rules. Well to answer this question we need to ask what rules do we need right now in rapid7 that have to be queryed by the database. what is the percentage compostion of the rules and with the rules that the backend kql is needed on why is it needed. 
+
+
+
+# This program will act as a session handler for the blue team SIEM. Meaning that this will handle syslog, webhooks, and websockets events to forward it to the SIEM:
+# There will be a webhook typedef
+# webhook typedef is the name, discription and uri
+# Why are we doing this. Becuase the server/deployment needs to be highly customizeble IE you can put it within the network diffrent within a given postion why do we do this? Its because one this allows us to send data to a diffrent siem other then our SIEM 
+# I got an idea. so there will be SIEM rules: basic (strings/hex searches ahciocoersack) and advanced NoSQL : Now this will NOT be the only rule source. What if advanced rules are only for Collective logs like for example a rule that combines multiplible data sources endpoint and network (this is not to say that it couldent be for only a single event source but rather is the likely use case. Here is why I am thinking this. Because the problem with how Rapid7 SIEMs work is they do not distrabute the compute to the endpoitn devices/provided collector. Okay so for example. They provide a collector. okay cool. lets push said rulesets to the collected and use ACHICORSACK in realtime to process rulesets. This lowers our own compute while keeping the speed of real time processing in additon to it being highly cusomtimizable. Right because with this it acts as a event source not just a SIEM parser meaning that I can foward it to there own SIEM like Microsoft Sentional, Rapid7, etc...) So we define our custom implimnation of IHOcorsack and only advanced rules are limited the siem whcih is fine becuase 95 percento f the rules can be done via processing strings that are present and strings that are not present. 
+# How is this going to work. Well we could simply use python3 right its a program that is a handler. okay so on the backend you start a syslog connection and it 
+# What is the Quickest way to develop somthing that works that ONLY i will use. for me and for clients: Manully modifying instances of code. Dont make code to modify a port/new data source/route on the python3 program that you deploy IE your collecter (Also why its rapid7s fucking collecter a EC2? why not a container? Let's make it a container - provide container quick deployment. health check. k8s comes later)
+# we are also going to have our deployed python3 programs in the container be the provider of the rules! meaning that they will (every 30mins) grab the most updated rulesets from the backend base via a API (keep in mind we can host our own python3 for now and still connect it to the API, DILINATE, DILNIATE, DILINATE, distrabute workload amoung mulitple programs to ensure high malubility which ensures high interoprability) for Example Yara IDS rules get fetched and sent from the blue_team_collector.py
+# so we make a python3 program with a predefined syslog processing port over TLS/SSL this program also handles the websocket and all of that but here is a problem. I think we need to dilinate our telemetry gatherers from our real time rule parsers 
+
+
+   - Rule bundles should be signed, and the collector should check the signature.
