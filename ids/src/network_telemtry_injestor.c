@@ -15,6 +15,7 @@
 #include <linux/ip.h>
 #include <linux/tcp.h>
 #include <linux/udp.h>
+#include <linux/icmp.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
 
@@ -58,16 +59,28 @@
 #define TLS_SNI_CLIENT_HELLO_HANDSHAKE 0x16
 #define OFFSET_TO_TLS_SNI_HEADER 0x72 
 #define MAX_SIZE_OF_KEY_PAIR_VALUE 256 * 2
-#define MAX_NUMBER_OF_JSON_KEY_PAIR_VALUES 100
+#define MAX_NUMBER_OF_JSON_KEY_PAIR_VALUES 150 // 25 packets * 6 key pairs each
 #define MAX_LEN_OF_TLS_CLIENT_HELLO_PACKET 18437
 
-typedef struct rule_entry {
-	unsigned char* pointer;
-	short len;
-	short nchildren;             // children that must also be in the payload (always 0 on a child)
-	struct rule_entry* children; // this parent's MAX_NUMBER_OF_CHILD_RULESETS slots in main's child_rules
-	int index;                   // 0 based position among the {!} lines served; the alert POST sends it
-}rule_entry;
+
+typedef enum{
+	rst_ack,
+	fin_ack,
+	
+} tcp_termination;
+
+typedef struct tcp_connection_state{
+	__be32_s_addr;
+	__be32 d_addr;
+	__be16 s_port;
+	__be16 d_port;
+	bool syn;
+	bool syn_ack;
+	bool ack;
+	
+
+}tcp_connection_state;
+
 
 const unsigned char space[] = {0x20, 0x00};
 const unsigned char http_header_ending[] = "Connection: close\r\n\r\n";	
@@ -337,18 +350,48 @@ static inline void my_num_to_str(unsigned char* dst, unsigned int n){
 	*dst = 0x00;
 }
 
-// adds this packet's src, dst_ip, dst_port, src_port to the JSON buffers. sport/dport straight from the header (network order)
-static inline void add_flow(unsigned char* vals, unsigned char* ptrs, long long* tv, long long* tp, struct iphdr* l3, uint16_t sport, uint16_t dport){
+// adds this packet's src, dst_ip, dst_port, src_port, transport_protocol, packet_len to the JSON buffers (6 key pairs = 12 pointers). sport/dport straight from the header (network order)
+static inline void add_flow(unsigned char* vals, unsigned char* ptrs, long long* tv, long long* tp, struct iphdr* l3, uint16_t sport, uint16_t dport, unsigned char* transport_protocol, unsigned int packet_len){
 	unsigned char src_port[6], dst_port[6]; // 65535 + 0x00
+	unsigned char packet_len_str[11];       // any unsigned int + 0x00
 	my_num_to_str(src_port, my_ntohs(sport));
 	my_num_to_str(dst_port, my_ntohs(dport));
+	my_num_to_str(packet_len_str, packet_len);
 	create_key_pair_value(vals, ptrs, "src", inet_ntoa((struct in_addr){ l3->saddr }), tv, tp);
 	create_key_pair_value(vals, ptrs, "dst_ip", inet_ntoa((struct in_addr){ l3->daddr }), tv, tp);
 	create_key_pair_value(vals, ptrs, "dst_port", dst_port, tv, tp);
 	create_key_pair_value(vals, ptrs, "src_port", src_port, tv, tp);
+	create_key_pair_value(vals, ptrs, "transport_protocol", transport_protocol, tv, tp);
+	create_key_pair_value(vals, ptrs, "packet_len", packet_len_str, tv, tp);
 }
 
-static inline bool handle_packets(unsigned char* hostname, int socket_fd){
+// ICMP has no ports: adds src, dst_ip, transport_protocol, ttl, icmp_type, icmp_data_len instead (also 6 key pairs = 12 pointers)
+static inline void add_icmp_flow(unsigned char* vals, unsigned char* ptrs, long long* tv, long long* tp, struct iphdr* l3, struct icmphdr* icmp){
+	unsigned char ttl[4], icmp_type[4], icmp_data_len[6]; // 255 + 0x00, 255 + 0x00, 65535 + 0x00
+	// the IP header's total length, not n: ethernet pads frames under 60 bytes, and that padding is not ICMP data
+	int data_len = my_ntohs(l3->tot_len) - (l3->ihl * 4) - (int)sizeof(struct icmphdr); // the 8 byte ICMP header is not data
+	if (data_len < 0){ data_len = 0; } // bogus tot_len
+	my_num_to_str(ttl, l3->ttl);
+	my_num_to_str(icmp_type, icmp->type);
+	my_num_to_str(icmp_data_len, data_len);
+	create_key_pair_value(vals, ptrs, "src", inet_ntoa((struct in_addr){ l3->saddr }), tv, tp);
+	create_key_pair_value(vals, ptrs, "dst_ip", inet_ntoa((struct in_addr){ l3->daddr }), tv, tp);
+	create_key_pair_value(vals, ptrs, "transport_protocol", "ICMP", tv, tp);
+	create_key_pair_value(vals, ptrs, "ttl", ttl, tv, tp);
+	create_key_pair_value(vals, ptrs, "icmp_type", icmp_type, tv, tp);
+	create_key_pair_value(vals, ptrs, "icmp_data_len", icmp_data_len, tv, tp);
+}
+
+
+static inline void track_tcp_connections(){
+	
+	if ()
+	{
+
+	} 
+}
+
+static inline bool handle_packets(unsigned char* hostname, int socket_fd, web_socket* ws){
 
 	int number_ipv4_packets_parsed = 0x00;
 	long long total_written_values = 0x00, total_written_pointers = 0x00; // xor stack placements
@@ -358,7 +401,7 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd){
 	unsigned char* json_values = mmap(NULL, MAX_SIZE_OF_KEY_PAIR_VALUE * (MAX_NUMBER_OF_JSON_KEY_PAIR_VALUES * 0x02), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	unsigned char* pointers_to_key_pair_values = mmap(NULL, max_pointer_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 
-	while (total_written_pointers < max_pointer_bytes){ // each TCP/UDP packet adds 8 pointers and MAX_NUMBER_OF_JSON_KEY_PAIR_VALUES * 2 is a multiple of 8, so it fills exactly
+	while (total_written_pointers < max_pointer_bytes){ // each TCP/UDP/ICMP packet adds 12 pointers and MAX_NUMBER_OF_JSON_KEY_PAIR_VALUES * 2 is a multiple of 12, so it fills exactly
 		ssize_t n = recvfrom(socket_fd, heap, MAX_PACKET_SIZE, 0x00, NULL, NULL); // We could of provided a new sockaddr_ll for the kernel to populate IE it would of told us if the packets were for us or NOT we know they are not becuase it is a port mirror 
 		if (n < (ssize_t)(sizeof(struct ethhdr) + sizeof(struct iphdr))){ continue; } 
 		set_current_packet(heap, n); // CLAUDE: tells post_packet() where this packet ends, so it needs no length
@@ -375,10 +418,14 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd){
 			unsigned char* l4 = (void*)((unsigned long long)l3 + l3_len); // L4
 		
 			switch (l3->protocol){
-        		case IPPROTO_ICMP:    
-					puts("ICMP");    
+        		case IPPROTO_ICMP: {
+					puts("ICMP");
 					// pointer_to_l4 = (void*)l4;
+					if (l2_len + l3_len + (long long)sizeof(struct icmphdr) > n){ break; } // truncated ICMP header
+					struct icmphdr* icmp = (struct icmphdr*)l4;
+					add_icmp_flow(json_values, pointers_to_key_pair_values, &total_written_values, &total_written_pointers, l3, icmp);
 					break;   // 1
+				}
         		case IPPROTO_IGMP:    
 					puts("IGMP");    
 					break;   // 2
@@ -396,7 +443,7 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd){
 					}
 					// RTSP_PORT, DOH_PORT and SIP_OVER_TLS are encrypted too: no worker reads them yet
 
-					add_flow(json_values, pointers_to_key_pair_values, &total_written_values, &total_written_pointers, l3, tcp->source, tcp->dest);
+					add_flow(json_values, pointers_to_key_pair_values, &total_written_values, &total_written_pointers, l3, tcp->source, tcp->dest, "TCP", n); // n = every byte recvfrom() got for this packet, ethernet header included
 					break;   // 6
 				}
         		case IPPROTO_UDP: {
@@ -404,7 +451,7 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd){
 					if (l2_len + l3_len + (long long)sizeof(struct udphdr) > n){ break; } // truncated UDP header
 					struct udphdr* udp = (struct udphdr*)l4;
 					// QUIC_PORT (443) is encrypted: no worker reads it yet
-					add_flow(json_values, pointers_to_key_pair_values, &total_written_values, &total_written_pointers, l3, udp->source, udp->dest);
+					add_flow(json_values, pointers_to_key_pair_values, &total_written_values, &total_written_pointers, l3, udp->source, udp->dest, "UDP", n);
 					break;   // 17
 				}
         		case IPPROTO_IPV6:    
@@ -444,22 +491,14 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd){
 			number_ipv4_packets_parsed++; // Incriment After Parsing ofc
 		} 
 	}
-	// the buffers are full: send them as one {"flows":[{...},{...}]} POST
+	// the buffers are full: send them as one {"flows":[{...},{...}]} message over the WebSocket
 	unsigned char* body = mmap(NULL, MAX_SIZE_HTTP_POST_REQUEST, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	unsigned char* request = mmap(NULL, MAX_SIZE_HTTP_POST_REQUEST, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	unsigned char* response = mmap(NULL, MAX_LEN_OF_PARENT_RULESET * MAX_NUMBER_OF_PARENT_RULES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); // send_request_and_save_response() reads up to this much
 	int off = 0x00;
-	for (long long i = 0x00; i < total_written_pointers / sizeof(char*); i += 8){ // 8 pointers = the 4 key pairs add_flow() wrote for one packet
-		off = json_builder("flows", (unsigned char**)pointers_to_key_pair_values + i, 8, body, off);
+	for (long long i = 0x00; i < total_written_pointers / sizeof(char*); i += 12){ // 12 pointers = the 6 key pairs add_flow() or add_icmp_flow() wrote for one packet
+		off = json_builder("flows", (unsigned char**)pointers_to_key_pair_values + i, 12, body, off);
 	}
-	unsigned char body_len[11];
-	my_num_to_str(body_len, json_terminate(body, off));
-	unsigned char* parts[] = {"POST /webhook/telemetry HTTP/1.1\r\nHost: " RULESET_PROVIDER_IP "\r\nContent-Type: application/json\r\nContent-Length: ", body_len, "\r\n", http_header_ending, body};
-	http_header_builder(request, 5, MAX_SIZE_HTTP_POST_REQUEST, parts); // request is a fresh mmap (all 0x00), so it ends in one for SSL_write's my_str_len
-	send_request_and_save_response(response, request, HTTPS_PORT, RULESET_PROVIDER_IP);
+	web_socket_send(ws, body, json_terminate(body, off)); // json_terminate() returns the JSON's length
 	munmap(body, MAX_SIZE_HTTP_POST_REQUEST);
-	munmap(request, MAX_SIZE_HTTP_POST_REQUEST);
-	munmap(response, MAX_LEN_OF_PARENT_RULESET * MAX_NUMBER_OF_PARENT_RULES);
 
 	munmap(heap, MAX_PACKET_SIZE); // main() calls this in a loop, so free it every time
 	munmap(json_values, MAX_SIZE_OF_KEY_PAIR_VALUE * (MAX_NUMBER_OF_JSON_KEY_PAIR_VALUES * 0x02));
@@ -482,6 +521,6 @@ int main(){
 	
 	while (true){
 		printf("Parsing Rulesets\n");
-		handle_packets(hostname, socket_fd);
+		handle_packets(hostname, socket_fd, ws);
 	}
 } 
