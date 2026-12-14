@@ -57,6 +57,7 @@
 #define SIP_OVER_TLS 5061
 #define TLS_SNI_CLIENT_HELLO_HANDSHAKE 0x16
 #define OFFSET_TO_TLS_SNI_HEADER 0x72 
+#define MAX_SIZE_OF_KEY_PAIR_VALUE 256 * 2
 #define MAX_LEN_OF_TLS_CLIENT_HELLO_PACKET 18437
 
 typedef struct rule_entry {
@@ -432,6 +433,21 @@ static inline int rule_children_match(rule_entry* r, unsigned char* data, long l
 #include "multi_thread.c"    // CLAUDE: the worker threads; must come after parse_tls_sni.c
 #include "web_socket.c"      // CLAUDE: web_socket_connect/send/close, the IDS's WebSocket to rulesrv.py
 
+static inline int create_key_pair_value(unsigned char* key_pair_value_buffer, unsigned char* key, unsigned char* value){
+	long long total_written = 0x00, key_len = 0x00, value_len = 0x00;
+	
+	key_len += my_str_len(key);
+	value_len += my_str_len(value);
+
+	my_mem_cpy(key_pair_value_buffer, key, key_len);
+	total_written += key_len;
+
+	my_mem_cpy((void*)((long long)key_pair_value_buffer + total_written), value, value_len);
+
+	total_written += value_len;
+
+	return total_written; 
+}
 
 static inline bool is_this_an_encrypted_protocol(struct iphdr* l3, void* pl4){
 	bool return_result = false;
@@ -488,9 +504,11 @@ static ac_automaton ids_ac;  // CLAUDE: the IDS's automaton; main() rebuilds it 
 static inline bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_entry* rules){
 
 	int number_ipv4_packets_parsed = 0x00, pervious_rule_index_found = -1, previous_destination_ip = 0x00;
-
-	unsigned char* heap = mmap(NULL, MAX_PACKET_SIZE * 200, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	
+	unsigned char* heap = mmap(NULL, MAX_PACKET_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+
+
+
 	while (number_ipv4_packets_parsed < 100000){
 		begin_while_loop:
 
@@ -622,7 +640,7 @@ static inline bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_e
 			number_ipv4_packets_parsed++; // Incriment After Parsing ofc
 		} 
 	}
-	munmap(heap, MAX_PACKET_SIZE * 200); // main() calls this in a loop, so free it every time
+	munmap(heap, MAX_PACKET_SIZE); // main() calls this in a loop, so free it every time
 }
 
 
