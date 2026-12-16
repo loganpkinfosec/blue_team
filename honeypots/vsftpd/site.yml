@@ -1,0 +1,101 @@
+---
+- name: Deploy vsftpd 2.3.4 honeypot
+  hosts: honeypots
+  become: true
+  vars:
+    webhook_url: ""   # set with -e, or keep in ansible-vault; empty = log locally only
+    # vulhub/vsftpd:2.3.4 does not exist on Docker Hub. This is a third-party build, pinned by digest.
+    honeypot_image: "clintmint/vsftpd-2.3.4@sha256:30131eb141c434ed676cea9dc89d923c30e8e870358640260533ee2d5f8ae9e9"
+
+  tasks:
+    - name: Install dependencies (Debian/Ubuntu)
+      ansible.builtin.apt:
+        name: [docker.io, python3-docker, tshark, jq, curl, iptables, iproute2, procps]
+        update_cache: true
+
+    - name: Create directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop: [/etc/honeypot, /var/log/honeypot]
+
+    - name: Install scripts
+      ansible.builtin.copy:
+        src: "files/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: monitor.sh, dest: /usr/local/sbin/honeypot-monitor.sh, mode: "0700" }
+        - { src: firewall.sh, dest: /usr/local/sbin/honeypot-firewall.sh, mode: "0700" }
+        - { src: baseline.txt, dest: /etc/honeypot/baseline.txt, mode: "0600" }
+        - { src: honeypot-firewall.service, dest: /etc/systemd/system/honeypot-firewall.service, mode: "0644" }
+        - { src: honeypot-monitor.service, dest: /etc/systemd/system/honeypot-monitor.service, mode: "0644" }
+      notify: restart monitor
+
+    - name: Write monitor environment
+      ansible.builtin.copy:
+        dest: /etc/honeypot/monitor.env
+        content: |
+          WEBHOOK_URL={{ webhook_url }}
+        mode: "0600"
+      no_log: true
+      notify: restart monitor
+
+    - name: Apply egress block before the container exists
+      ansible.builtin.systemd_service:
+        name: honeypot-firewall
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: Start Docker
+      ansible.builtin.systemd_service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Create honeypot network with a fixed bridge name
+      community.docker.docker_network:
+        name: honeynet
+        driver_options:
+          com.docker.network.bridge.name: br-honeypot
+
+    - name: Run the honeypot
+      community.docker.docker_container:
+        name: vsftpd-honeypot
+        image: "{{ honeypot_image }}"
+        command: ["/bin/vsftpd", "/etc/vsftpd.conf"]
+        network_mode: honeynet
+        networks: [{ name: honeynet }]
+        published_ports: ["21:21", "6200:6200"]
+        dns_servers: ["127.0.0.1"]
+        cap_drop: [ALL]
+        capabilities: [CHOWN, DAC_OVERRIDE, KILL, NET_BIND_SERVICE, SETGID, SETUID, SYS_CHROOT]
+        security_opts: ["no-new-privileges:true"]
+        memory: 256m
+        pids_limit: 100
+        restart_policy: unless-stopped
+
+    - name: Start the monitor
+      ansible.builtin.systemd_service:
+        name: honeypot-monitor
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: Read the live process baseline
+      ansible.builtin.command: /usr/local/sbin/honeypot-monitor.sh baseline
+      register: live_baseline
+      changed_when: false
+
+    - name: Show the live process baseline
+      ansible.builtin.debug:
+        var: live_baseline.stdout_lines
+
+  handlers:
+    - name: restart monitor
+      ansible.builtin.systemd_service:
+        name: honeypot-monitor
+        state: restarted
+        daemon_reload: true
