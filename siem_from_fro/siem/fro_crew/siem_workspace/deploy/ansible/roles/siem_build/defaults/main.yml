@@ -1,0 +1,3 @@
+---
+# Compiles the daemons and does nothing else. It must not be siem_user: root installs what this account built.
+siem_build_user: siem-build

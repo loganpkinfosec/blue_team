@@ -1,0 +1,8 @@
+# secrets and per-host material: never commit
+.env
+siemd.conf
+certs/
+smtp.secret
+ansible/inventory.ini
+ansible/group_vars/siem/vault.yml
+*.tmp

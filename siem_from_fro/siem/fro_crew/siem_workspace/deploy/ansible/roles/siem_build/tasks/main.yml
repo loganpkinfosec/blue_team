@@ -1,0 +1,158 @@
+---
+# Compiles siemd and siem-collector on the target and installs them root-owned in {{ siem_root }}/bin.
+# The build runs as siem_build_user in server/build, which exists only during a build. The account of the daemons cannot
+# write there, so a compromised daemon cannot get its own code installed by root. A rebuild happens when the checksum
+# of the sources changes (not mtimes: files from the controller can be older than the last build) or when an installed
+# binary is missing or is not the one that was recorded.
+- name: Checksum the sources
+  ansible.builtin.find:
+    paths: "{{ siem_root }}/server"
+    patterns: ["*.c", "*.h", "Makefile"]
+    excludes: ["build"]
+    recurse: true
+    get_checksum: true
+  register: siem_build_sources
+
+- name: Compute the source digest
+  ansible.builtin.set_fact:
+    siem_build_digest: >-
+      {{ siem_build_sources.files | map(attribute='path')
+         | zip(siem_build_sources.files | map(attribute='checksum'))
+         | map('join', ' ') | sort | join(',') | hash('sha256') }}
+
+- name: Look at the installed build
+  ansible.builtin.stat:
+    path: "{{ siem_root }}/bin/{{ item }}"
+    checksum_algorithm: sha256
+  loop: [siemd, siem-collector, .source.sha256]
+  register: siem_build_installed
+
+# The record holds three checksums: sources, siemd, siem-collector. Its own checksum shows whether all three still fit.
+- name: Decide whether to build
+  ansible.builtin.set_fact:
+    siem_build_needed: >-
+      {{ siem_build_installed.results[2].stat.checksum | default('')
+         != ([siem_build_digest] + (siem_build_installed.results[:2] | map(attribute='stat.checksum', default='missing')
+             | list)) | join(' ') | hash('sha256') }}
+
+- name: Build, verify and install
+  when: siem_build_needed | bool
+  block:
+    - name: Create the build group
+      ansible.builtin.group:
+        name: "{{ siem_build_user }}"
+        system: true
+        state: present
+
+    - name: Create the build user
+      ansible.builtin.user:
+        name: "{{ siem_build_user }}"
+        group: "{{ siem_build_user }}"
+        groups: []
+        append: false
+        system: true
+        shell: /usr/sbin/nologin
+        home: /nonexistent
+        create_home: false
+        state: present
+
+    - name: Remove leftovers of an earlier build
+      ansible.builtin.file:
+        path: "{{ siem_root }}/server/build"
+        state: absent
+
+    - name: Create the build directory
+      ansible.builtin.file:
+        path: "{{ siem_root }}/server/build"
+        state: directory
+        owner: "{{ siem_build_user }}"
+        group: "{{ siem_build_user }}"
+        mode: "0755"
+
+    # runuser instead of become_user: root -> nologin user without ACLs or a writable home for Ansible's temp files.
+    # The two binaries instead of "all": "all" also builds a test client from tests/, which is not deployed.
+    - name: Compile the daemons
+      ansible.builtin.command:
+        argv:
+          - /usr/sbin/runuser
+          - -u
+          - "{{ siem_build_user }}"
+          - --
+          - make
+          - -C
+          - "{{ siem_root }}/server"
+          - -j{{ ansible_facts.processor_nproc | default(1) }}
+          - build/siemd
+          - build/siem-collector
+        creates: "{{ siem_root }}/server/build/siem-collector"
+
+    - name: Verify the hardening of the binaries
+      ansible.builtin.command:
+        argv: [/usr/sbin/runuser, -u, "{{ siem_build_user }}", --, make, -C, "{{ siem_root }}/server", verify-hardening]
+      changed_when: false
+
+    # From here on only root can change the entries of the build directory: no symlink can be swapped in after the check.
+    - name: Close the build directory
+      ansible.builtin.file:
+        path: "{{ siem_root }}/server/build"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Look at the new binaries
+      ansible.builtin.stat:
+        path: "{{ siem_root }}/server/build/{{ item }}"
+        follow: false
+        checksum_algorithm: sha256
+      loop: [siemd, siem-collector]
+      register: siem_build_new
+
+    - name: Check that the new binaries are plain files of the build user
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.isreg
+          - item.stat.nlink == 1
+          - item.stat.pw_name == siem_build_user
+        fail_msg: "server/build/{{ item.item }} is not a plain file owned by {{ siem_build_user }}; not installed"
+        quiet: true
+      loop: "{{ siem_build_new.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: not ansible_check_mode  # --check compiled nothing
+
+    - name: Create the binary directory
+      ansible.builtin.file:
+        path: "{{ siem_root }}/bin"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the binaries
+      ansible.builtin.copy:
+        src: "{{ siem_root }}/server/build/{{ item }}"
+        dest: "{{ siem_root }}/bin/{{ item }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      loop: [siemd, siem-collector]
+      when: not ansible_check_mode  # --check compiled nothing
+      notify: restart siem services
+
+    # Last, so that a failure above leads to a rebuild on the next run.
+    - name: Record the checksums of the sources and the binaries
+      ansible.builtin.copy:
+        content: "{{ ([siem_build_digest] + (siem_build_new.results | map(attribute='stat.checksum', default='missing') | list)) | join(' ') }}"
+        dest: "{{ siem_root }}/bin/.source.sha256"
+        owner: root
+        group: root
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Remove the build directory
+      ansible.builtin.file:
+        path: "{{ siem_root }}/server/build"
+        state: absent

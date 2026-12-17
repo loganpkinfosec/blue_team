@@ -1,0 +1,4 @@
+# M9 (crew-3): Rule edit — UI
+Read PLAN.md "M9" (D51 contract) and CREW_STYLE.md. You own: web/app.js, web/index.html, web/style.css, web/mock.js.
+Do: an "Edit" control on each rule row → open the existing rule form prefilled (all fields incl. sources picker with current sources ticked, category pick-helper working). Save → PUT /api/rules/{id} with the same body as create; show server 400 message inline; on 404 show "rule no longer exists" and refresh list. Cancel discards. In-app <dialog> only; textContent only (no innerHTML with data). mock.js: implement PUT so the mock UI works.
+Server PUT is being built in parallel by crew-2 — test against mock.js; do NOT restart live daemons. Verify: tests/no_browser_dialogs.sh PASS; Marionette run against the mock (or a local build on a scratch port if you prefer) for edit happy path, validation error, cancel. Debrief + skipped/risk lines.

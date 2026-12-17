@@ -1,0 +1,36 @@
+---
+- name: Look for the script and the unit
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop:
+    - "{{ siem_root }}/bin/siem-firewall"
+    - /etc/systemd/system/siem-firewall.service
+  register: siem_firewall_files
+
+- name: Remove the rules
+  ansible.builtin.command:
+    argv: ["{{ siem_root }}/bin/siem-firewall", stop]
+  register: siem_firewall_stop
+  changed_when: "'changed' in siem_firewall_stop.stdout"
+  when: siem_firewall_files.results[0].stat.exists
+
+- name: Stop and disable the unit
+  ansible.builtin.systemd_service:
+    name: siem-firewall.service
+    enabled: false
+    state: stopped
+  when: siem_firewall_files.results[1].stat.exists
+
+- name: Delete the script and the unit
+  ansible.builtin.file:
+    path: "{{ item.item }}"
+    state: absent
+  loop: "{{ siem_firewall_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Make systemd forget the unit
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: siem_firewall_files.results[1].stat.exists

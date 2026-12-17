@@ -1,0 +1,4 @@
+# M9 (crew-1): e2e cases for rule edit
+Read PLAN.md "M9" (D51 contract) and CREW_STYLE.md. You own ONLY tests/e2e.sh.
+Add cases for PUT /api/rules/{id}: 401 without auth; 404 unknown + malformed id; 400 empty sources / bad source id / invalid pattern (same messages as POST); happy path 200 returning the updated rule; sources change takes effect: rule on webhook A, POST hit on A → alert; PUT sources→B; after collector picks it up (poll ≤ sweep/snapshot interval, bounded wait) hit on A → no new alert, hit on B → alert; rename → alerts group shows the new name. Clean up everything you create. Also print created webhook/rule ObjectIds (ids only, never tokens) so live runs can report them.
+Server PUT is being built in parallel by crew-2; `bash -n tests/e2e.sh` must pass now. Do NOT run against live (Fro deploys later). Debrief + skipped/risk lines.

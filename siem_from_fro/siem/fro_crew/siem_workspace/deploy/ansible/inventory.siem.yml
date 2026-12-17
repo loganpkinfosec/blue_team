@@ -1,0 +1,20 @@
+all:
+  vars:
+    ansible_user: ansibleuser_mgt
+    ansible_become: true
+    ansible_become_method: sudo
+    ansible_python_interpreter: /usr/bin/python3
+    ansible_ssh_private_key_file: /home/ansibleuser/.ssh/id_rsa
+    ansible_become_pass: !vault |
+      $ANSIBLE_VAULT;1.1;AES256
+      64363766343532656464623939393038643066333564336331356531326330633964343261666664
+      3535346131333132363733373438303563353836353537350a633437663530323362393834643737
+      35373831343862633936376634373764663330616362373262326163333866306164316438376165
+      3061613134386639320a653431353964373636366238323930646430613431623735336635333830
+      3462
+  children:
+    siem:
+      hosts:
+        sensor-houston.meneses.law:
+          ansible_host: 10.230.10.171
+          ansible_port: 22

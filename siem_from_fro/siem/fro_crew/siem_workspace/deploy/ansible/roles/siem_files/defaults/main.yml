@@ -1,0 +1,21 @@
+---
+# Exactly what is shipped, relative to siem_src.
+siem_files_paths:
+  - server/src
+  - server/include
+  - server/Makefile
+  - web
+  - scripts
+  - docs/nginx-log.md
+  - docs/ids_integration.md
+  - deploy/docker-compose.yml
+  - deploy/nginx
+  - deploy/mongo-init
+
+# Directories that hold nothing but shipped files: anything else in them is removed. Never add deploy itself, it holds
+# the secrets.
+siem_files_trees: [server, web, scripts, docs, deploy/nginx, deploy/mongo-init]
+
+# The play stops if any of these shows up in the archive: secrets, keys, runtime state, build output.
+siem_files_forbidden: >-
+  (^|/)(\.env[^/]*|siemd\.conf[^/]*|smtp\.secret[^/]*|[^/]*\.(key|pem|p12|crt)|vault\.yml|inventory\.ini)$|^deploy/(certs|run|ansible)(/|$)|^server/build(/|$)

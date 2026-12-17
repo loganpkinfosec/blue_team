@@ -1,0 +1,10 @@
+---
+# Filters TCP siem_front_port by source address. nginx uses the network of the host, so the rules belong in INPUT.
+# Everything is in our own chain SIEM-FRONT plus one jump to it; no other rule, port or policy is touched.
+- name: Install the filter
+  ansible.builtin.include_tasks: install.yml
+  when: siem_firewall_enabled | bool
+
+- name: Remove the filter
+  ansible.builtin.include_tasks: remove.yml
+  when: not siem_firewall_enabled | bool

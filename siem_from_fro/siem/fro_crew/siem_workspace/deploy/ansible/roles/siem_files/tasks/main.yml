@@ -1,0 +1,230 @@
+---
+# Ships the program files. Sets the fact siem_files_changed (bool) and notifies "restart siem services".
+- name: Look for SIEM containers that belong to another installation
+  ansible.builtin.command:
+    argv:
+      - docker
+      - ps
+      - --all
+      - --filter
+      - name=^/siem-(mongo|nginx)$
+      - --format
+      - '{% raw %}{{.Names}} {{.Label "com.docker.compose.project.working_dir"}}{% endraw %}'
+  register: siem_files_containers
+  changed_when: false
+  check_mode: false   # read-only
+  # --check on a fresh host: docker is not installed yet (rc 2 is ENOENT from exec; docker itself exits with 1)
+  failed_when:
+    - siem_files_containers.rc != 0
+    - not (ansible_check_mode and siem_files_containers.rc == 2)
+
+- name: Refuse to take over the containers of another installation
+  ansible.builtin.assert:
+    that: item.split(' ', 1)[1] | default('') == siem_root ~ '/deploy'
+    fail_msg: >-
+      This host already runs a SIEM from another directory ({{ item }}). Deploying would replace its containers.
+      Stop it and remove those containers first, or choose another host.
+    quiet: true
+  loop: "{{ siem_files_containers.stdout_lines | default([]) }}"
+
+# Here and not in siem_secrets: a wrong name must stop the play before nginx.conf or siemd.conf get the new one.
+- name: Look for an existing certificate
+  ansible.builtin.stat:
+    path: "{{ siem_root }}/deploy/certs/gaia.crt"
+    get_checksum: false
+  register: siem_files_cert
+
+- name: Read the names in the certificate
+  ansible.builtin.command:
+    argv: [openssl, x509, -noout, -checkhost, "{{ siem_hostname }}", -in, "{{ siem_root }}/deploy/certs/gaia.crt"]
+  register: siem_files_certname
+  changed_when: false
+  check_mode: false   # read-only
+  failed_when: false   # judged below
+  when: siem_files_cert.stat.exists
+
+- name: Check that the certificate is for siem_hostname
+  ansible.builtin.assert:
+    that: "'does match certificate' in siem_files_certname.stdout | default('')"
+    fail_msg: >-
+      {{ siem_root }}/deploy/certs/gaia.crt is not a certificate for {{ siem_hostname }}. No SIEM file was changed. If you
+      changed siem_hostname, see README.md, "Change the name".
+    quiet: true
+  when: siem_files_cert.stat.exists
+
+- name: Read the checksum of the installed files
+  ansible.builtin.slurp:
+    src: "{{ siem_root }}/.siem_files.sha256"
+  register: siem_files_stamp
+  failed_when: false
+
+# Below, everything that is not shipped is removed from these directories. So they must be ours.
+- name: Look for directories from another program
+  ansible.builtin.stat:
+    path: "{{ siem_root }}/{{ item }}"
+    get_checksum: false
+  loop: "{{ siem_files_trees }}"
+  register: siem_files_foreign
+  when: siem_files_stamp.content is not defined
+
+- name: Refuse to install over another program
+  ansible.builtin.assert:
+    that: not item.stat.exists
+    fail_msg: >-
+      {{ siem_root }}/{{ item.item }} exists, but this playbook did not create it. Choose an empty siem_root, or move
+      that directory away.
+    quiet: true
+  loop: "{{ siem_files_foreign.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: siem_files_stamp.content is not defined
+
+- name: Pack the program files on the controller and install them
+  block:
+    - name: Create a temporary directory on the controller
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: siem-files-
+      register: siem_files_tmp
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+
+    # Fixed order, owner, mode and time: the checksum depends on the contents only.
+    - name: Pack the program files
+      ansible.builtin.command:
+        argv: >-
+          {{ ['tar', '--create', '--format=gnu', '--sort=name', '--mtime=@0', '--owner=0', '--group=0',
+              '--numeric-owner', '--mode=u=rwX,go=rX', '--exclude=*~', '--exclude=*.swp', '--exclude=*.bak',
+              '--file=' ~ siem_files_tmp.path ~ '/siem.tar', '--directory=' ~ siem_src, '--'] + siem_files_paths }}
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+
+    - name: List the archive
+      ansible.builtin.command:
+        argv: [tar, --list, --quoting-style=literal, "--file={{ siem_files_tmp.path }}/siem.tar"]
+      register: siem_files_list
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+
+    - name: Check that no secret, runtime or build file is in the archive
+      ansible.builtin.assert:
+        that:
+          - siem_files_list.stdout_lines | length > 0
+          - siem_files_list.stdout_lines | select('search', siem_files_forbidden) | list | length == 0
+        fail_msg: "Not shipping: {{ siem_files_list.stdout_lines | select('search', siem_files_forbidden) | list }}"
+        quiet: true
+
+    - name: Get the checksum of the archive
+      ansible.builtin.stat:
+        path: "{{ siem_files_tmp.path }}/siem.tar"
+        checksum_algorithm: sha256
+      register: siem_files_tar
+      delegate_to: localhost
+      become: false
+      check_mode: false
+
+    - name: Decide whether the files must be installed
+      ansible.builtin.set_fact:
+        siem_files_changed: >-
+          {{ (siem_files_stamp.content | default('') | b64decode | trim) != siem_files_tar.stat.checksum }}
+
+    - name: Create the installation directory
+      ansible.builtin.file:
+        path: "{{ siem_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # Before the first file: a run that stops half way must still recognise the directory as its own.
+    - name: Mark the installation directory
+      ansible.builtin.copy:
+        content: "incomplete\n"
+        dest: "{{ siem_root }}/.siem_files.sha256"
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - siem_files_stamp.content is not defined
+        - not ansible_check_mode   # the directory may not exist yet
+
+    - name: Create the program directories
+      ansible.builtin.file:
+        path: "{{ siem_root }}/{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: [server, docs, deploy]
+
+    # --touch: files get the time of this run instead of 1970 (siemd reloads web/schemas when a file time changes)
+    - name: Install the program files
+      ansible.builtin.unarchive:
+        src: "{{ siem_files_tmp.path }}/siem.tar"
+        dest: "{{ siem_root }}"
+        extra_opts: [--touch]
+      when:
+        - siem_files_changed
+        - not ansible_check_mode   # in check mode the directory may not exist yet
+      notify: restart siem services
+
+    # Directly after the files, so that nginx never sees the shipped port and name (8080, gaia) instead of the settings.
+    - name: Set the port and the upstream certificate name in nginx.conf
+      ansible.builtin.replace:
+        path: "{{ siem_root }}/deploy/nginx/nginx.conf"
+        regexp: "{{ item.regexp }}"
+        replace: "{{ item.replace }}"
+      loop:
+        - regexp: '^(\s*listen\s+)\d+( ssl;)'
+          replace: '\g<1>{{ siem_front_port }}\g<2>'
+        - regexp: '^(\s*proxy_ssl_name\s+)[^;\s]+;'
+          replace: '\g<1>{{ siem_hostname }};'
+      loop_control:
+        label: "{{ item.replace }}"
+      when: not ansible_check_mode
+
+    # A file dropped from the repository must go here too: the Makefile compiles src/*.c and siemd serves all of web/.
+    - name: Find what is in the program directories
+      ansible.builtin.find:
+        paths: "{{ siem_files_trees | map('regex_replace', '^', siem_root ~ '/') | list }}"
+        recurse: true
+        hidden: true
+        file_type: any
+      register: siem_files_installed
+
+    # server/build belongs to the role siem_build
+    - name: Remove what is no longer part of the program
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: >-
+        {{ siem_files_installed.files | map(attribute='path')
+           | reject('match', (siem_root ~ '/server/build') | regex_escape ~ '(/|$)')
+           | difference(siem_files_list.stdout_lines | map('regex_replace', '/$', '')
+                        | map('regex_replace', '^', siem_root ~ '/') | list) | sort }}
+      notify: restart siem services
+
+    - name: Record the checksum of the installed files
+      ansible.builtin.copy:
+        content: "{{ siem_files_tar.stat.checksum }}\n"
+        dest: "{{ siem_root }}/.siem_files.sha256"
+        owner: root
+        group: root
+        mode: "0644"
+
+  always:
+    - name: Remove the temporary directory on the controller
+      ansible.builtin.file:
+        path: "{{ siem_files_tmp.path }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+      when: siem_files_tmp.path is defined

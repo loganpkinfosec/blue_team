@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>SIEM — Webhooks</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div id="mock-banner" class="mock-banner" hidden>MOCK MODE — no backend, data is fake (key: demo-demo-demo-demo-demo-demo-demo-)</div>
+
+<main id="view-login" class="login-wrap" hidden>
+  <form id="login-form" class="card login-card" autocomplete="off" novalidate>
+    <h1 class="brand"><span class="dot"></span> SIEM</h1>
+    <nav id="nav" class="nav"><button type="button" class="btn ghost" data-page="hooks">Webhooks</button><button type="button" class="btn ghost" data-page="search">Search</button><button type="button" class="btn ghost" data-page="rules">Rules</button><button type="button" class="btn ghost" data-page="alerts">Alerts</button></nav>
+    <p class="muted">Enter the admin key to continue.</p>
+    <label for="login-key">Admin key</label>
+    <input id="login-key" name="key" type="password" autocomplete="current-password" spellcheck="false" required>
+    <p id="login-error" class="error" role="alert" hidden></p>
+    <button id="login-btn" type="submit" class="btn primary">Sign in</button>
+  </form>
+</main>
+
+<div id="view-app" hidden>
+  <header class="topbar">
+    <h1 class="brand"><span class="dot"></span> SIEM <span class="muted sub"></span></h1>
+    <div class="topbar-actions">
+      <button id="btn-refresh" type="button" class="btn">Refresh</button>
+      <button id="btn-create" type="button" class="btn primary">Create webhook</button>
+      <button id="btn-logout" type="button" class="btn ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main class="content">
+    <p id="app-error" class="error banner" role="alert" hidden></p>
+
+    <div id="page-hooks" class="page">
+    <section id="created-box" class="card success" hidden>
+      <h2>Webhook created</h2>
+      <p class="muted">Send events with <code>POST</code> to this URL. Copy it now — it is also shown in the table below.</p>
+      <div class="url-row">
+        <input id="created-url" type="text" readonly aria-label="Webhook URL">
+        <button id="created-copy" type="button" class="btn primary">Copy</button>
+        <button id="created-dismiss" type="button" class="btn ghost">Dismiss</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Webhooks <span id="count" class="muted"></span></h2>
+      <div class="table-wrap">
+        <table id="hooks-table">
+          <thead>
+            <tr><th>Name</th><th>Category</th><th>Alerts</th><th class="num">Hits</th><th>Created</th><th>URL</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="hooks-body"></tbody>
+        </table>
+      </div>
+      <p id="empty" class="muted empty" hidden>No webhooks yet. Create one to start ingesting events.</p>
+      <p id="loading" class="muted empty">Loading…</p>
+    </section>
+    </div>
+    <section id="page-search" class="page" hidden>
+      <form id="search-form" class="card" novalidate>
+        <h2>Search events</h2>
+        <div class="grid">
+          <div><label>Category</label><div id="s-cats" class="checks"></div></div>
+          <div><label for="s-hooks">Subtype (webhook)</label><select id="s-hooks" multiple size="5"></select></div>
+          <div><label for="s-from">From</label><input id="s-from" type="datetime-local"><label for="s-to">To</label><input id="s-to" type="datetime-local"></div>
+        </div>
+        <div class="mode-row">
+          <label class="check"><input type="radio" name="s-mode" value="simple" checked> Simple</label>
+          <label class="check"><input type="radio" name="s-mode" value="nosql"> NoSQL</label>
+        </div>
+        <textarea id="s-q" rows="2" spellcheck="false" aria-label="Query"></textarea>
+        <p id="s-hint" class="muted hint"></p>
+        <p id="s-error" class="error" role="alert" hidden></p>
+        <button id="s-go" type="submit" class="btn primary">Search</button>
+        <span id="s-info" class="muted"></span>
+      </form>
+      <section class="card">
+        <div class="table-wrap"><table id="s-table" hidden>
+          <thead><tr><th>Time</th><th>Category</th><th>Source</th><th>Src IP</th><th class="num">Size</th><th></th></tr></thead>
+          <tbody id="s-body"></tbody></table></div>
+        <p id="s-empty" class="muted empty" hidden>No matching events.</p>
+      </section>
+    </section>
+
+    <section id="page-rules" class="page" hidden>
+      <form id="rule-form" class="card" novalidate>
+        <h2>New rule</h2>
+        <div class="grid">
+          <div><label for="r-name">Name</label><input id="r-name" type="text" maxlength="128" autocomplete="off">
+            <div class="mode-row">
+              <label class="check"><input type="radio" name="r-mode" value="simple" checked> Simple</label>
+              <label class="check"><input type="radio" name="r-mode" value="nosql"> NoSQL</label>
+            </div>
+            <label class="check"><input id="r-enabled" type="checkbox" checked> Enabled</label></div>
+          <div><label for="r-pattern">Pattern</label><textarea id="r-pattern" rows="3" spellcheck="false"></textarea><p id="r-hint" class="muted hint"></p></div>
+          <div><label>Category scope <span class="muted">(none = all)</span></label><div id="r-cats" class="checks"></div></div>
+        </div>
+        <p id="r-error" class="error" role="alert" hidden></p>
+        <button id="r-go" type="submit" class="btn primary">Create rule</button>
+      </form>
+      <section class="card">
+        <h2>Rules <span id="r-count" class="muted"></span></h2>
+        <div class="table-wrap"><table id="r-table" hidden>
+          <thead><tr><th>Name</th><th>Mode</th><th>Pattern</th><th>Categories</th><th>Enabled</th><th>Created</th><th></th></tr></thead>
+          <tbody id="r-body"></tbody></table></div>
+        <p id="r-empty" class="muted empty" hidden>No rules yet.</p>
+      </section>
+    </section>
+
+    <section id="page-alerts" class="page" hidden>
+      <section class="card">
+        <h2>Alerts <span id="a-count" class="muted"></span></h2>
+        <label class="check"><input id="a-all" type="checkbox"> Show all matches (including rules on webhooks without alerting)</label>
+        <div class="table-wrap"><table id="a-table" hidden>
+          <thead><tr><th>Time</th><th>Rule</th><th>Mode</th><th>Category</th><th>Source</th><th>Event</th></tr></thead>
+          <tbody id="a-body"></tbody></table></div>
+        <p id="a-empty" class="muted empty" hidden>No alerts.</p>
+      </section>
+    </section>
+  </main>
+</div>
+
+<dialog id="create-dialog" class="dialog">
+  <form id="create-form" method="dialog" novalidate>
+    <h2>Create webhook</h2>
+    <label for="f-name">Name <span class="muted">(1–128 characters)</span></label>
+    <input id="f-name" name="name" type="text" maxlength="256" autocomplete="off" required>
+    <p id="e-name" class="error" hidden></p>
+
+    <label for="f-desc">Description <span class="muted">(max 1024)</span></label>
+    <textarea id="f-desc" name="description" rows="3" maxlength="2048"></textarea>
+    <p id="e-desc" class="error" hidden></p>
+
+    <label for="f-cat">Log category</label>
+    <select id="f-cat" name="category">
+      <option value="network">Network</option>
+      <option value="endpoint">Endpoint</option>
+      <option value="service">Service</option>
+      <option value="third_party">Third party</option>
+      <option value="misc" selected>Misc</option>
+    </select>
+
+    <label class="check"><input id="f-alert" name="alert_on_hit" type="checkbox"> Raise alerts on rule matches</label>
+
+    <p id="create-error" class="error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="create-cancel" type="button" class="btn ghost">Cancel</button>
+      <button id="create-submit" type="submit" class="btn primary">Create</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

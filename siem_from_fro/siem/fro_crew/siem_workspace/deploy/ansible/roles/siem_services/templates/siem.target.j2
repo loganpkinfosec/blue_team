@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+# The whole SIEM: systemctl start|stop|restart siem.target
+[Unit]
+Description=SIEM (containers and daemons)
+Wants={{ siem_services_target_units | join(' ') }}
+After={{ siem_services_target_units | join(' ') }}
+
+[Install]
+WantedBy=multi-user.target

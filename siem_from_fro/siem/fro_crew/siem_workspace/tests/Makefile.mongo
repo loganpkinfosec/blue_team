@@ -1,0 +1,33 @@
+# Standalone test build for crew-2 modules (server/Makefile is crew-1's). Run from repo root:
+#   make -f tests/Makefile.mongo test
+CC ?= gcc
+INC = -Iserver/include
+WARN = -Wall -Wextra -Wformat=2 -Werror=format-security
+SAN = -fsanitize=address,undefined -fno-sanitize-recover=undefined
+CFLAGS = -std=gnu17 -g -O1 $(WARN) $(SAN) $(INC)
+OUT = build-tests
+$(OUT):
+	mkdir -p $@
+$(OUT)/bson_test: tests/bson_test.c server/src/bson.c | $(OUT)
+	$(CC) $(CFLAGS) $^ -o $@
+$(OUT)/scram_test: tests/scram_test.c server/src/scram.c | $(OUT)
+	$(CC) $(CFLAGS) $^ -o $@ -lcrypto
+$(OUT)/mongo_test: tests/mongo_test.c server/src/mongo.c server/src/bson.c server/src/scram.c | $(OUT)
+	$(CC) $(CFLAGS) $^ -o $@ -lcrypto
+$(OUT)/mongo_fault_test: tests/mongo_fault_test.c server/src/mongo.c server/src/bson.c server/src/scram.c | $(OUT)
+	$(CC) $(CFLAGS) $^ -o $@ -lcrypto -lpthread
+$(OUT)/jsonbson_test: tests/jsonbson_test.c server/src/jsonbson.c server/src/json.c server/src/bson.c | $(OUT)
+	$(CC) $(CFLAGS) $^ -o $@
+$(OUT)/ac_test: tests/ac_test.c server/src/ac.c | $(OUT)
+	$(CC) $(CFLAGS) $^ -o $@ -lpthread
+$(OUT)/ac_test_tsan: tests/ac_test.c server/src/ac.c | $(OUT)
+	$(CC) -std=gnu17 -g -O1 $(WARN) -fsanitize=thread $(INC) $^ -o $@ -lpthread
+$(OUT)/nosql_test: tests/nosql_test.c server/src/nosql.c server/src/json.c server/src/bson.c | $(OUT)
+	$(CC) $(CFLAGS) $^ -o $@ -lm
+$(OUT)/dbpool_test: tests/dbpool_test.c server/src/dbpool.c server/src/mongo.c server/src/bson.c server/src/scram.c | $(OUT)
+	$(CC) $(CFLAGS) $^ -o $@ -lcrypto -lpthread
+test: $(OUT)/bson_test $(OUT)/scram_test $(OUT)/mongo_test $(OUT)/mongo_fault_test $(OUT)/jsonbson_test $(OUT)/ac_test $(OUT)/ac_test_tsan $(OUT)/nosql_test $(OUT)/dbpool_test
+	$(OUT)/bson_test && $(OUT)/scram_test && $(OUT)/mongo_test && $(OUT)/mongo_fault_test && $(OUT)/jsonbson_test && $(OUT)/ac_test && $(OUT)/ac_test_tsan && $(OUT)/nosql_test && $(OUT)/dbpool_test
+clean:
+	rm -rf $(OUT)
+.PHONY: test clean

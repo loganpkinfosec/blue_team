@@ -1,0 +1,289 @@
+---
+# Builds kp.ko on each host against its running kernel, installs it and loads it. By default it is not
+# loaded at boot, so after a reboot kp stays unloaded until this playbook runs again;
+# -e edr_load_at_boot=true loads it at every boot as well.
+# With edr_webhook_uri set, also builds kp_ship and runs it as a service that sends kp's lines to the SIEM.
+# How to run it: README.md, next to this file. (written by Claude)
+- name: Deploy the Linux EDR (kp.ko, kp_ship)
+  hosts: all
+  become: true
+  serial: "{{ edr_serial | default(1) }}"  # one host at a time ...
+  max_fail_percentage: 0                    # ... and stop the rollout at the first host that fails
+  force_handlers: true                      # a changed kp.ko still gets loaded if a later task fails
+  vars:
+    edr_repo: "{{ playbook_dir }}/.."       # linux_edr/, on the controller
+    edr_dest: /usr/local/src/linux_edr      # where each host keeps the sources and builds them
+    edr_module_params: {}                   # e.g. { comm: sshd }; empty = kp.c's defaults (comm=cat)
+    edr_webhook_uri: ""                     # wss://host:port/hook/<token>; keep it in vault.yml. Empty: kp_ship isn't touched
+    edr_webhook_ca: ""                      # file on the controller the SIEM's cert must chain to; empty: the host's CA store
+    edr_load_at_boot: false                 # -e edr_load_at_boot=true: also load kp at every boot. false removes that
+    edr_gaia_ip: 10.230.10.171              # where the SIEM (gaia) is; written to each host's /etc/hosts
+    edr_ship: "{{ edr_webhook_uri | length > 0 }}"
+    edr_ko: "/lib/modules/{{ ansible_kernel }}/extra/kp.ko"
+
+  tasks:
+    - name: Check that this host and these settings can run kp
+      ansible.builtin.assert:
+        that:
+          - ansible_architecture == 'x86_64'
+          - ansible_pkg_mgr == 'apt'
+          - edr_module_params | list | difference(['comm', 'exec_wait_us', 'argv_max']) | length == 0
+          - edr_module_params.values() | map('string') | select('search', '[ \t\n]') | list | length == 0
+          - edr_load_at_boot | string | lower in ['true', 'false', 'yes', 'no', '1', '0']
+          - not (edr_ship | bool) or (edr_webhook_uri is match('wss://') and edr_webhook_uri is not search('[ \t\n]'))
+        fail_msg: >-
+          kp.ko probes x86_64 syscalls and this playbook installs with apt (this host: {{ ansible_architecture }},
+          {{ ansible_pkg_mgr }}). kp's parameters are comm, exec_wait_us and argv_max, without spaces.
+          edr_load_at_boot is true or false (got {{ edr_load_at_boot }}). edr_webhook_uri must be wss://host[:port]/path.
+        quiet: true
+
+    - name: Read the kernel's module loading policy
+      ansible.builtin.shell: |
+        echo "modules_disabled=$(cat /proc/sys/kernel/modules_disabled)"
+        echo "sig_enforce=$(cat /sys/module/module/parameters/sig_enforce 2>/dev/null || echo N)"
+        echo "lockdown=$(sed -n 's/.*\[\(.*\)\].*/\1/p' /sys/kernel/security/lockdown 2>/dev/null)"
+      register: edr_policy
+      changed_when: false
+
+    - name: Check that the kernel loads unsigned modules
+      ansible.builtin.assert:
+        that:
+          - "'modules_disabled=0' in edr_policy.stdout_lines"
+          - "'sig_enforce=N' in edr_policy.stdout_lines"
+          - "'lockdown=' in edr_policy.stdout_lines or 'lockdown=none' in edr_policy.stdout_lines"
+        fail_msg: >-
+          {{ edr_policy.stdout_lines | join(', ') }}: this kernel only loads signed modules (Secure Boot
+          lockdown or module.sig_enforce), or none at all. kp.ko would have to be signed with a key the
+          host trusts, such as an enrolled MOK; this playbook doesn't sign it.
+        quiet: true
+
+    # One line, added once: a gaia line that is already there (any address) is rewritten, not duplicated
+    - name: Point gaia (the SIEM) at {{ edr_gaia_ip }} in /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: '^\s*[^#\s]+\s+(.*\s)?gaia(\s|$)'
+        line: "{{ edr_gaia_ip }} gaia"
+
+    - name: Install the build tools and this kernel's headers
+      ansible.builtin.apt:
+        name: "{{ ['gcc', 'make', 'libc6-dev', 'kmod', 'linux-headers-' ~ ansible_kernel]
+                  + (['libssl-dev', 'pkg-config'] if edr_ship | bool else []) }}"
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create the source tree
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: ["{{ edr_dest }}", "{{ edr_dest }}/src", "{{ edr_dest }}/build", "/lib/modules/{{ ansible_kernel }}/extra"]
+
+    - name: Copy the sources
+      ansible.builtin.copy:
+        src: "{{ edr_repo }}/{{ item }}"
+        dest: "{{ edr_dest }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [Makefile, src/Kbuild, src/kp.c, src/kp_ship.c, src/web_socket.c]
+
+    - name: Build kp.ko
+      block:
+        # kbuild is called directly rather than `make module`, whose MO= older kbuilds ignore
+        - name: Build kp.ko for {{ ansible_kernel }}
+          ansible.builtin.shell: |
+            set -e
+            # objects built for another kernel must not be linked into this one
+            if [ "$(cat .kernel 2>/dev/null)" != "$KVER" ]; then make -C "/lib/modules/$KVER/build" M="$PWD" clean; fi
+            make -C "/lib/modules/$KVER/build" M="$PWD" modules
+            echo "$KVER" > .kernel
+          args:
+            chdir: "{{ edr_dest }}/src"
+          environment:
+            KVER: "{{ ansible_kernel }}"
+          register: edr_build
+          changed_when: false  # "Install kp.ko" reports whether the module changed
+      rescue:
+        - name: Explain the failed build
+          ansible.builtin.fail:
+            msg:
+              - "kp.ko didn't build for {{ ansible_kernel }}. kp.c builds on 6.8 (Ubuntu 24.04) and newer;"
+              - "an older kernel, or an API this one names differently, fails here. The compiler said:"
+              - "{{ (ansible_failed_result.stderr_lines | default([]))[-15:] }}"
+
+    - name: Install kp.ko
+      ansible.builtin.copy:
+        src: "{{ edr_dest }}/src/kp.ko"
+        dest: "{{ edr_ko }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload kp
+
+    - name: Look kp up the way modprobe does
+      ansible.builtin.command: modinfo -k {{ ansible_kernel }} -F filename kp
+      register: edr_modinfo
+      changed_when: false
+      failed_when: false
+
+    - name: Index kp.ko for modprobe
+      ansible.builtin.command: depmod -a {{ ansible_kernel }}
+      when: not edr_modinfo.stdout.endswith('/' ~ ansible_kernel ~ '/extra/kp.ko')  # kmod may say /lib or /usr/lib
+      changed_when: true
+
+    - name: Set kp's parameters
+      ansible.builtin.copy:
+        dest: /etc/modprobe.d/kp.conf
+        content: |
+          # written by Deploy_Linux_EDR.yml
+          options kp{% for k, v in edr_module_params.items() %} {{ k }}={{ v }}{% endfor %}
+        owner: root
+        group: root
+        mode: "0644"
+      when: edr_module_params | length > 0
+      notify: Reload kp
+
+    - name: Use kp.c's default parameters
+      ansible.builtin.file:
+        path: /etc/modprobe.d/kp.conf
+        state: absent
+      when: edr_module_params | length == 0
+      notify: Reload kp
+
+    # Off by default: if kp.ko crashes the kernel, a reboot brings the host back without it.
+    # kp has no module aliases, so this file is the only thing that loads it at boot.
+    - name: Load kp at every boot (edr_load_at_boot=true)
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/kp.conf
+        content: "kp\n"
+        owner: root
+        group: root
+        mode: "0644"
+      when: edr_load_at_boot | bool
+
+    - name: Don't load kp at boot (edr_load_at_boot=false, the default)
+      ansible.builtin.file:
+        path: /etc/modules-load.d/kp.conf
+        state: absent
+      when: not (edr_load_at_boot | bool)
+
+    - name: Reload kp now if it changed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Load kp
+      ansible.builtin.shell: modprobe kp || { dmesg | tail -n 20 >&2; exit 1; }
+      args:
+        creates: /sys/module/kp
+
+    - name: Read kp's parameters
+      ansible.builtin.shell: cd /sys/module/kp/parameters && grep . *
+      register: edr_params
+      changed_when: false
+
+    - name: Ship kp's lines to the SIEM
+      when: edr_ship | bool
+      block:
+        - name: Build kp_ship
+          ansible.builtin.command: make ship
+          args:
+            chdir: "{{ edr_dest }}"
+          changed_when: false  # "Install kp_ship" reports whether it changed
+
+        - name: Install kp_ship
+          ansible.builtin.copy:
+            src: "{{ edr_dest }}/build/kp_ship"
+            dest: /usr/local/sbin/kp_ship
+            remote_src: true
+            owner: root
+            group: root
+            mode: "0755"
+          notify: Restart kp_ship
+
+        - name: Create /etc/kp_ship
+          ansible.builtin.file:
+            path: /etc/kp_ship
+            state: directory
+            owner: root
+            group: root
+            mode: "0700"
+
+        - name: Install the SIEM's CA certificate
+          ansible.builtin.copy:
+            src: "{{ edr_webhook_ca }}"
+            dest: /etc/kp_ship/ca.crt
+            owner: root
+            group: root
+            mode: "0644"
+          when: edr_webhook_ca | length > 0
+          notify: Restart kp_ship
+
+        - name: Write kp_ship's settings
+          ansible.builtin.copy:
+            dest: /etc/kp_ship/kp_ship.env
+            content: |
+              WEBHOOK_URI={{ edr_webhook_uri }}
+              {% if edr_webhook_ca | length > 0 %}
+              WEBHOOK_CA=/etc/kp_ship/ca.crt
+              {% endif %}
+            owner: root
+            group: root
+            mode: "0600"
+          no_log: true  # the URI holds the webhook's token
+          notify: Restart kp_ship
+
+        - name: Install the kp_ship service
+          ansible.builtin.copy:
+            src: kp_ship.service
+            dest: /etc/systemd/system/kp_ship.service
+            owner: root
+            group: root
+            mode: "0644"
+          notify: Restart kp_ship
+
+    - name: Restart kp_ship now if it changed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check that kp_ship reaches the SIEM
+      when: edr_ship | bool
+      block:
+        - name: Start kp_ship, and at every boot
+          ansible.builtin.systemd_service:
+            name: kp_ship
+            state: started
+            enabled: true
+            daemon_reload: true
+
+        # Its log since it last started, then its latest status: "connected", or the error and "trying again"
+        - name: Wait for kp_ship to connect
+          ansible.builtin.shell: |
+            journalctl -u kp_ship -b -o cat --no-pager -n 500 | awk '
+              /^kp_ship: sending kp.ko/ { n = 0; st = "" }
+              { l[n++] = $0 }
+              /^kp_ship: (connected|trying again)/ { st = $0 }
+              END { for (i = (n > 8 ? n - 8 : 0); i < n; i++) print l[i]; print "=> " (st != "" ? st : "not connected yet") }'
+          register: edr_ship_log
+          until: "edr_ship_log.stdout_lines[-1] is match('=> kp_ship: connected')"
+          retries: 10
+          delay: 2
+          changed_when: false
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: "{{ ['kernel ' ~ ansible_kernel ~ ', kp loaded with ' ~ edr_params.stdout_lines | join(' '),
+                  'kp at boot: ' ~ ('loaded' if edr_load_at_boot | bool else 'not loaded')]
+                 + (edr_ship_log.stdout_lines | default(['kp_ship: not managed (edr_webhook_uri is empty)'])) }}"
+
+  handlers:
+    - name: Reload kp
+      ansible.builtin.shell: |
+        if [ -d /sys/module/kp ]; then modprobe -r kp || exit 1; fi
+        modprobe kp || { dmesg | tail -n 20 >&2; exit 1; }
+
+    - name: Restart kp_ship
+      ansible.builtin.systemd_service:
+        name: kp_ship
+        state: restarted
+        daemon_reload: true

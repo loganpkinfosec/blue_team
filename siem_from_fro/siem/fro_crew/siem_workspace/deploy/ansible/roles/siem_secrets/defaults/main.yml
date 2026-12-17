@@ -1,0 +1,3 @@
+---
+# The browser leaves out :443, and siemd compares the Origin header with base_url
+siem_secrets_base_url: "https://{{ siem_hostname }}{{ '' if siem_front_port | int == 443 else ':' ~ siem_front_port }}"

@@ -1,0 +1,60 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Usage: siem-firewall start|stop (as root). Change siem_front_allow in the inventory, not this file.
+# start: only the sources below may open TCP port $port. stop: removes our chain and the jump to it.
+# Each address family is changed in one transaction, so there is no moment without the filter and an error changes
+# nothing. Prints "changed" only if the rules are different afterwards.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+chain=SIEM-FRONT
+port={{ siem_front_port | int }}
+allow4="{{ siem_front_allow | reject('search', ':') | join(' ') }}"
+allow6="{{ siem_front_allow | select('search', ':') | join(' ') }}"
+
+# ours IPTABLES: prints our chain and the jumps to it
+ours() {
+    all=$("$1" -w 10 -S)
+    printf '%s\n' "$all" | grep -E -e "^-[NA] $chain( |\$)" -e "^-A INPUT .*-j $chain\$" || :
+}
+
+# update IPTABLES start|stop SOURCES
+update() {
+    ipt=$1
+    before=$(ours "$ipt")
+    [ "$2" = start ] || [ -n "$before" ] || return 0
+    jumps=$(printf '%s\n' "$before" | grep '^-A INPUT ' || :)
+    jump="INPUT -p tcp --dport $port -j $chain"
+
+    # One correct jump stays where it is. Anything else (none, two, another port) is replaced.
+    keep=no
+    # shellcheck disable=SC2086 # $jump is several arguments
+    if [ "$2" = start ] && [ "$(printf '%s\n' "$jumps" | grep -c .)" = 1 ] && "$ipt" -w 10 -C $jump 2>/dev/null; then
+        keep=yes
+    fi
+
+    {
+        echo '*filter'
+        echo ":$chain - [0:0]"   # creates or empties the chain
+        [ "$keep" = yes ] || [ -z "$jumps" ] || printf '%s\n' "$jumps" | sed 's/^-A/-D/'
+        if [ "$2" = start ]; then
+            [ "$keep" = yes ] || echo "-I INPUT 1 -p tcp --dport $port -j $chain"
+            echo "-A $chain -i lo -j ACCEPT"
+            for src in $3; do echo "-A $chain -s $src -j ACCEPT"; done
+            echo "-A $chain -j DROP"
+        else
+            echo "-X $chain"
+        fi
+        echo COMMIT
+    } | "$ipt-restore" -w 10 --noflush
+
+    [ "$(ours "$ipt")" = "$before" ] || echo "$ipt: changed"
+}
+
+case "${1:-}" in
+    start|stop) ;;
+    *) echo "usage: $0 start|stop" >&2; exit 2 ;;
+esac
+update iptables "$1" "$allow4"
+[ ! -d /proc/sys/net/ipv6 ] || update ip6tables "$1" "$allow6"   # absent: the kernel runs without IPv6

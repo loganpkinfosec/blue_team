@@ -1,0 +1,28 @@
+---
+# Settings of the SIEM deployment. Nothing secret belongs in this file: secrets go in vault.yml (encrypted).
+
+# The SIEM repository on the controller
+siem_src: "{{ playbook_dir }}/../.."
+
+# Where it is installed on the target, and the system user the daemons run as
+# (siem_root: no trailing slash, not under /home, /root, /tmp, /var/tmp or /run)
+siem_root: /opt/siem
+siem_user: siem
+siem_group: siem
+
+# Name and port of the web UI and the webhooks: https://siem_hostname:siem_front_port
+# The name goes into the certificate when it is first generated (README.md, "Change the name").
+siem_hostname: gaia
+siem_front_port: 8080
+
+# Add "127.0.0.1 siem_hostname" to /etc/hosts on the target. Other machines need DNS or their own hosts entry.
+siem_hosts_entry: true
+
+# Email on alert. Needs deploy/smtp.secret on the target, which you create yourself (README.md).
+siem_notify_enabled: false
+# Who gets the emails of rules without their own recipient. Required when siem_notify_enabled is true.
+siem_notify_default_to: ""
+
+# Feed nginx's own access log into the SIEM. Empty = not managed here (off on a new install).
+# The URI contains a secret token: set it in vault.yml, not here.
+siem_nginx_log_uri: ""

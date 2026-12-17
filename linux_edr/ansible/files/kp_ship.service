@@ -1,0 +1,40 @@
+# Installed by Deploy_Linux_EDR.yml. Sends kp.ko's lines from the kernel log to the SIEM. (written by Claude)
+[Unit]
+Description=kp_ship: send kp.ko's EDR events to the SIEM
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/kp_ship/kp_ship.env
+ExecStart=/usr/local/sbin/kp_ship
+Restart=always
+RestartSec=5
+# 2: WEBHOOK_URI is missing or invalid, which a restart won't fix
+RestartPreventExitStatus=2
+
+# Root with CAP_SYSLOG only: reading /dev/kmsg needs it (kernel.dmesg_restrict).
+# Don't add ProtectKernelLogs= or PrivateDevices=: both hide /dev/kmsg.
+CapabilityBoundingSet=CAP_SYSLOG
+NoNewPrivileges=yes
+ProtectSystem=strict
+# it keeps its place in the log in /run/kp_ship.state (written as .tmp, then renamed)
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

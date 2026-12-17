@@ -50,6 +50,9 @@
 #define RULE_LEN_DELIMITER        ";{!};"   // 5 bytes
 #define CHILD_RULE_LEN_DELIMITER  ";{%};"   // 5 bytes, a child of the parent line above it
 #define RULESET_PROVIDER_IP "3.91.194.13"
+#ifndef RULE_REFRESH_SECONDS
+#define RULE_REFRESH_SECONDS 1800 // CLAUDE: how often main() refetches the rules; make test-loss builds with a shorter one
+#endif
 #define HTTPS_PORT 443
 #define QUIC_PORT HTTPS_PORT
 #define RTSP_PORT 554
@@ -430,8 +433,9 @@ static inline int rule_children_match(rule_entry* r, unsigned char* data, long l
 
 #include "ids_ahocorasick.h" // CLAUDE: Aho-Corasick engine; must come after rule_entry, QUESTION_MARK_HEX, rule_matches_here() and rule_children_match()
 #include "parse_tls_sni.c"   // CLAUDE: print_tls_sni()
-#include "multi_thread.c"    // CLAUDE: the worker threads; must come after parse_tls_sni.c
 #include "web_socket.c"      // CLAUDE: web_socket_connect/send/close, the IDS's WebSocket to rulesrv.py
+#include "multi_thread.c"    // CLAUDE: the worker threads; must come after parse_tls_sni.c
+#include "sensor_stats.c"   // CLAUDE: loss accounting; after multi_thread.c, whose counters it reports
 
 static inline int create_key_pair_value(unsigned char* key_pair_value_buffer, unsigned char* key, unsigned char* value){
 	long long total_written = 0x00, key_len = 0x00, value_len = 0x00;
@@ -512,7 +516,8 @@ static inline bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_e
 	while (number_ipv4_packets_parsed < 100000){
 		begin_while_loop:
 
-		ssize_t n = recvfrom(socket_fd, heap, MAX_PACKET_SIZE, 0x00, NULL, NULL); // We could of provided a new sockaddr_ll for the kernel to populate IE it would of told us if the packets were for us or NOT we know they are not becuase it is a port mirror 
+		ss_wait_begin(); // CLAUDE: loss accounting (sensor_stats.c): time since the last frame was spent busy, not reading
+		ssize_t n = ss_frame(heap, recvfrom(socket_fd, heap, MAX_PACKET_SIZE, MSG_TRUNC, NULL, NULL), MAX_PACKET_SIZE); // CLAUDE: MSG_TRUNC returns a frame's real length so ss_frame can count truncation; it hands back n clamped to the buffer. We could of provided a new sockaddr_ll for the kernel to populate IE it would of told us if the packets were for us or NOT we know they are not becuase it is a port mirror 
 		if (n < (ssize_t)(sizeof(struct ethhdr) + sizeof(struct iphdr))){ continue; } // error or too short to be IPv4
 		set_current_packet(heap, n); // CLAUDE: tells post_packet() where this packet ends, so it needs no length
 
@@ -526,7 +531,8 @@ static inline bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_e
 			struct iphdr* l3 = (struct iphdr*)((unsigned long long)heap + l2_len);
 
 			short l3_len = (short) (l3->ihl * 0x04);
-			if (l3_len < 20 || l2_len + l3_len > n){ continue; } // bogus IP header length
+			if (l3_len < 20 || l2_len + l3_len > n){ SS_INC(ss_cap.bad_ipv4_header); continue; } // bogus IP header length
+
 			
 			unsigned char* new_pointer = (void*)((unsigned long long)l3 + l3_len); // L4
 			
@@ -600,7 +606,9 @@ static inline bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_e
     		}
 			
 			if (starting_point_of_yara_scanning != NULL && scan_for_how_many_bytes > 0){
+				uint64_t scan_started = ss_ns(); // CLAUDE: loss accounting: what scanning costs per packet
 				int ac_hit = ac_scan(&ids_ac, starting_point_of_yara_scanning, scan_for_how_many_bytes); // CLAUDE: one pass finds the lowest-numbered matching rule, or -1
+				ss_scan_done(scan_started);
 				if (ac_hit >= 0){ // CLAUDE: ac_scan already checked the whole rule at the spot it matched, so alert on that rule directly
 					if ((pervious_rule_index_found == -1 || pervious_rule_index_found != ac_hit) || previous_destination_ip != (int)l3->daddr){ // Ensure no repreated rules hit
 						
@@ -629,7 +637,9 @@ static inline bool parse_rulesets(unsigned char* hostname, int socket_fd, rule_e
 						} 
 						printf("\n");
 
+						ss_stall_begin(); // CLAUDE: loss accounting: the capture thread reads nothing until the server closes this connection
 						post_request_to_webhook(http_header, total_len, rules, keys, 0x01);
+						ss_stall_end(SS_ALERT);
 						printf("\n After Post \n");
 						munmap(http_header, MAX_SIZE_HTTP_POST_REQUEST);
 						pervious_rule_index_found = ac_hit; 
@@ -658,20 +668,23 @@ int main(){
 
 	fetch_hostname(hostname);
 	socket_fd = configure_network_tap(hostname);
-	start_all_workers(); // CLAUDE: one thread per entry in workers[], running for the life of the program; parse_rulesets() feeds them
 	time_val2 = (long long)time(NULL);
 	int number_of_rulesets = 0x00;
 		
 	web_socket* ws = malloc(sizeof(web_socket));
 
 	connect_to_ids_websocket(ws);
+	start_all_workers(); // CLAUDE: one thread per entry in workers[], running for the life of the program; parse_rulesets() feeds them
+	ss_start(socket_fd, (const char*)if_name, (const char*)hostname); // CLAUDE: loss accounting: {"sensor_stats":...} every SS_SECONDS on its own WebSocket
 	
 	while (true){
-		if ((time_val1 + 1800) <= time_val2){
+		if ((time_val1 + RULE_REFRESH_SECONDS) <= time_val2){
 			time_val1 = time_val2;
 			printf("Within if!\n");
+			ss_stall_begin(); // CLAUDE: loss accounting: the capture socket is open, but nothing reads it until the new rules are built
 			number_of_rulesets = fetch_rulesets(hostname, primary_rules, child_rules, rule_content);
 			ac_build(&ids_ac, primary_rules, number_of_rulesets); // CLAUDE: rebuild the automaton for the fresh rules
+			ss_stall_end(SS_RULE_REFRESH);
 		}else{
 			time_val2 = (long long)time(NULL);
 			printf("Parsing Rulesets\n");

@@ -1,0 +1,6 @@
+---
+# What to put in vault.yml. Create that file with: ansible-vault create group_vars/siem/vault.yml
+# The sudo password of ansible_user on the target:
+ansible_become_password: "CHANGE_ME"
+# Optional, see README.md "Turn on the nginx log feed":
+# siem_nginx_log_uri: "https://gaia:8080/hook/<token>"

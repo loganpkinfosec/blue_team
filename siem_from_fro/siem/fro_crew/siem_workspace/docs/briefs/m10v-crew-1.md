@@ -1,0 +1,2 @@
+# M10-V (crew-1): live e2e after M10 deploy
+Fro deployed M10 + M10-B (group label = current rule name via $lookup) to https://gaia. Run tests/e2e.sh live (full, incl. m9 + m10). Report pass/fail per failing case with the server response (no tokens/admin_key), and the ID lines (ids only). Fix only genuine TEST bugs in tests/e2e.sh (your file) and say which; server/UI bugs → report, don't fix. No daemon restarts. Debrief + skipped/risk.

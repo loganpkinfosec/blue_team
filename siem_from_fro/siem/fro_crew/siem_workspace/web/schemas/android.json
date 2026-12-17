@@ -1,0 +1,31 @@
+{
+  "format_version": 1,
+  "id": "android",
+  "version": 1,
+  "os": "android",
+  "label": "Android — template",
+  "description": "TEMPLATE, disabled. For an agent that reports one JSON event per process start with its own and its parent's id. Replace the paths with your agent's field names, set enabled to true, and run siemd --check.",
+  "enabled": false,
+  "detect": {"all": [
+    {"path": "platform", "eq": "android"},
+    {"path": "event", "type": "string"}
+  ]},
+  "event_type": "event",
+  "host": "device_id",
+  "process": {
+    "model": "parent_link",
+    "exec_match": {"path": "event", "eq": "process_start"},
+    "node": {"key": "proc_id", "pid": "pid", "ppid": "ppid", "name": "process_name", "image": "package", "uid": "uid"},
+    "exec": {"time": "ts_ms", "time_unit": "ms", "filename": "package", "exec_argv": null},
+    "parent_link": {"key": "proc_id", "parent_key": "parent_proc_id"}
+  },
+  "activity": [
+    {"kind": "network", "match": {"path": "event", "eq": "net_connect"}, "key": "proc_id", "time": "ts_ms", "time_unit": "ms",
+     "summary": ["dst", "port"]}
+  ],
+  "icons": [
+    {"when": {"field": "name", "basename_in": ["sh", "toybox"]}, "icon": "shell"},
+    {"when": {"field": "name", "basename_in": ["zygote", "zygote64", "init", "system_server"]}, "icon": "system"}
+  ],
+  "index_paths": ["proc_id", "parent_proc_id", "device_id"]
+}

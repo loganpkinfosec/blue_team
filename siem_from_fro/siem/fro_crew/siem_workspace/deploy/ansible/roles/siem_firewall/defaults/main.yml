@@ -1,0 +1,7 @@
+---
+# Only these sources may open TCP siem_front_port (web UI and webhooks). IPv4 or IPv6 addresses or networks in CIDR form.
+# Set your own list in the inventory, under the siem group (README.md, "Firewall (8080 allow-list)"). It replaces this one.
+siem_front_allow: ["10.230.10.247"] # noqa: var-naming[no-role-prefix]
+
+# false removes the filter again: then everyone who reaches the host can open the port.
+siem_firewall_enabled: true

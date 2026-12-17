@@ -1,0 +1,59 @@
+{
+  "format_version": 1,
+  "id": "linux-kp",
+  "version": 1,
+  "os": "linux",
+  "label": "Linux kp EDR (kp.c)",
+  "description": "Lines from the kp kernel module: execve/execveat (split over parts by seq), mmap, send, read, write, io_uring_setup. host is optional (legacy senders omit it).",
+  "enabled": true,
+  "detect": {"all": [
+    {"path": "event", "in": ["execve", "mmap", "send", "read", "write", "io_uring_setup"]},
+    {"any": [
+      {"all": [{"path": "event", "eq": "execve"}, {"path": "seq", "type": "number"}, {"path": "part", "type": "number"}]},
+      {"all": [{"not": {"path": "event", "eq": "execve"}}, {"path": "ts_ns", "type": "number"}, {"path": "uuid", "type": "string"}]}
+    ]}
+  ]},
+  "event_type": "event",
+  "host": "host",
+  "process": {
+    "model": "chain",
+    "exec_match": {"path": "event", "eq": "execve"},
+    "parts": {"group": "seq", "index": "part", "complete": {"path": "started", "exists": true}},
+    "chain": {"path": "tree", "depth": "depth", "order": "self_first", "root_reached": "root_reached"},
+    "node": {"key": "uuid", "pid": "pid", "ppid": "ppid", "name": "comm", "image": "exe",
+             "user": "user", "uid": "uid", "euid": "euid", "auid": "auid"},
+    "exec": {
+      "time": "ts_ns",
+      "time_unit": "ns",
+      "filename": "filename",
+      "syscall": "syscall",
+      "argv": {"path": "argv", "index": "argv_i", "join": "continue_last"},
+      "exec_argv": {"path": "exec_argv", "index": "exec_argv_i", "join": "continue_last"},
+      "result": "started",
+      "result_detail": ["reason", "latency_ns", "waited_ns", "argv_match", "started_late", "dirfd_path", "argv_status"]
+    },
+    "parent_link": null
+  },
+  "activity": [
+    {"kind": "mmap", "match": {"path": "event", "eq": "mmap"}, "key": "uuid", "time": "ts_ns", "time_unit": "ns",
+     "summary": ["path", "prot_names", "flag_names", "len"]},
+    {"kind": "network", "match": {"path": "event", "eq": "send"}, "key": "uuid", "time": "ts_ns", "time_unit": "ns",
+     "summary": ["type", "dst", "size"]},
+    {"kind": "file", "match": {"path": "event", "in": ["read", "write"]}, "key": "uuid", "time": "ts_ns", "time_unit": "ns",
+     "summary": ["event", "path", "fd", "count"]},
+    {"kind": "io_uring", "match": {"path": "event", "eq": "io_uring_setup"}, "key": "uuid", "time": "ts_ns", "time_unit": "ns",
+     "summary": ["entries", "req_flags", "ret", "missed"]}
+  ],
+  "icons": [
+    {"when": {"field": "name", "basename_in": ["bash", "sh", "dash", "zsh", "fish", "ksh", "tcsh", "csh", "busybox"]}, "icon": "shell"},
+    {"when": {"field": "image", "basename_in": ["python", "python3", "perl", "ruby", "node", "php", "lua", "tclsh"]}, "icon": "interpreter"},
+    {"when": {"field": "image", "prefix_in": ["/usr/bin/python3.", "/usr/bin/python2.", "/usr/bin/perl5."]}, "icon": "interpreter"},
+    {"when": {"field": "name", "basename_in": ["sshd", "ssh", "curl", "wget", "nc", "ncat", "socat", "scp", "rsync"]}, "icon": "network"},
+    {"when": {"field": "name", "basename_in": ["systemd", "init", "cron", "crond", "dbus-daemon", "systemd-journal", "systemd-logind", "agetty", "login"]}, "icon": "system"},
+    {"when": {"field": "name", "prefix_in": ["kworker", "kthreadd", "ksoftirqd", "migration/", "rcu_"]}, "icon": "kernel"},
+    {"when": {"field": "name", "basename_in": ["containerd", "containerd-shim", "dockerd", "runc", "podman", "conmon", "crun"]}, "icon": "container"},
+    {"when": {"field": "name", "basename_in": ["apt", "apt-get", "dpkg", "dnf", "yum", "rpm", "pip", "pip3", "npm", "snap", "flatpak"]}, "icon": "package"},
+    {"when": {"field": "name", "basename_in": ["vim", "vi", "nvim", "nano", "emacs", "ed", "less", "more"]}, "icon": "editor"}
+  ],
+  "index_paths": ["tree.uuid", "uuid", "seq", "host"]
+}

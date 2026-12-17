@@ -1,0 +1,5 @@
+---
+siem_stack_hosts_file: /etc/hosts
+siem_stack_compose: [docker, compose, --ansi, never, --file, "{{ siem_root }}/deploy/docker-compose.yml", --profile, proxy]
+# compose says what it did on stderr; "Running" and "Healthy" mean nothing was changed
+siem_stack_changed_re: '(?m)\b(Created|Recreated|Started)\s*$'

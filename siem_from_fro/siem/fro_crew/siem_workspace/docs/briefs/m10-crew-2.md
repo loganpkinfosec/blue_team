@@ -1,0 +1,5 @@
+# M10 (crew-2): alert closure + archive — server
+Read PLAN.md sections M8, M9 and M10 (D52–D56 are the contract) and CREW_STYLE.md.
+You own: server/src/alerts_api.c, server/src/alerts_api.h, server/src/api.c (routes, alert JSON, index list), tests/alerts_api_test.c (+ a new unit test file + Makefile entry if useful).
+Do: implement D52–D55 exactly. Strict validation of the closure body (unknown key, wrong type, over-cap, bad enum, invalid UTF-8, client closed_at, ai_confidence with kind=analyst → 400 with a clear message). Atomic close via update with status≠closed. Delete paths only touch open alerts (D53). Watch router ordering: POST /api/alerts/close and /api/alerts/delete (exact) vs POST /api/alerts/{id}/close (prefix).
+Done: `make -C server` warning-free (CET ld notes ok), `make -C server test` ALL PASSED, `make -C server verify-hardening` PASS. Unit tests for every validation branch + router dispatch (401, 404 body, 400 bodies). Do NOT touch web/ or tests/e2e.sh. Do not start siemd against the live DB or restart daemons. Debrief with curl examples (no secrets) + skipped/risk lines.

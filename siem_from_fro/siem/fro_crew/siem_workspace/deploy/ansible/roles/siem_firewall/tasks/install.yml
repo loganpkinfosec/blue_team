@@ -1,0 +1,119 @@
+---
+# The filter would lock out SSH if the two shared a port.
+- name: Check that the port is not the one of SSH
+  ansible.builtin.assert:
+    that: siem_front_port | int not in [22, ansible_port | default(22) | int]
+    fail_msg: >-
+      siem_front_port is {{ siem_front_port }}, the SSH port. Choose another one, such as 8080.
+    quiet: true
+
+- name: Check that the allow-list is a list
+  ansible.builtin.assert:
+    that:
+      - siem_front_allow is sequence
+      - siem_front_allow is not string
+      - siem_front_allow is not mapping
+    fail_msg: >-
+      siem_front_allow must be a list, for example ["10.230.10.247", "192.0.2.0/24"].
+    quiet: true
+
+# IPv6: eight groups, or fewer with one "::". /0 is refused because it would switch the filter off unnoticed.
+- name: Check the addresses in the allow-list
+  ansible.builtin.assert:
+    that: >-
+      item is string and
+      (item is match(siem_firewall_re4) or item is match(siem_firewall_re6))
+    fail_msg: >-
+      siem_front_allow contains "{{ item }}", which is not an IPv4 or IPv6 address or network (such as 192.0.2.7,
+      192.0.2.0/24 or 2001:db8::/32). To allow everyone, set siem_firewall_enabled to false instead.
+    quiet: true
+  loop: "{{ siem_front_allow }}"
+  vars:
+    siem_firewall_re4: >-
+      ^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])([.](?=[0-9])|(?=/|\Z))){4}(?<![.])(/([1-9]|[12][0-9]|3[0-2]))?\Z
+    siem_firewall_re6: >-
+      ^(?=([0-9A-Fa-f]+:){7}[0-9A-Fa-f]+(/|\Z)|(?=[^/]*::)(?!([0-9A-Fa-f]+::?){7}[0-9A-Fa-f]))(?!:[^:])(?![^/]*[^:]:(/|\Z))(?!.*:::)(?!.*::.*::)[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,8}(/([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))?\Z
+
+# firewalld filters in tables of its own: what we accept it can still reject, so the allow-list would not be the truth.
+- name: Look for firewalld
+  ansible.builtin.command:
+    argv: [systemctl, is-active, firewalld.service]
+  register: siem_firewall_firewalld
+  changed_when: false
+  check_mode: false  # read-only
+  failed_when: false  # judged below
+
+- name: Refuse to work against firewalld
+  ansible.builtin.assert:
+    that: siem_firewall_firewalld.stdout | default('') != 'active'
+    fail_msg: >-
+      firewalld is running on this host and would filter port {{ siem_front_port }} a second time. Either stop it
+      (sudo systemctl disable --now firewalld; check first what else it protects), or set siem_firewall_enabled to false
+      and allow the port for your addresses in firewalld.
+    quiet: true
+
+# ufw is no conflict: it appends its jumps to INPUT, ours is in front and decides about this port alone.
+- name: Look for ufw
+  ansible.builtin.command:
+    argv: [grep, -qsx, "ENABLED=yes", /etc/ufw/ufw.conf]
+  register: siem_firewall_ufw
+  changed_when: false
+  check_mode: false  # read-only
+  failed_when: false
+
+- name: Say how the filter works together with ufw
+  ansible.builtin.debug:
+    msg: >-
+      ufw is enabled on this host. It keeps working for all other ports. Port {{ siem_front_port }} is decided by
+      siem_front_allow before ufw sees it, so ufw rules for this port have no effect.
+  when: siem_firewall_ufw.rc == 0
+
+- name: Install iptables
+  ansible.builtin.apt:
+    name: iptables
+    state: present
+  when: siem_deps_apt | default(true)  # false: --check on a host without python3-apt (role siem_deps)
+
+# This role runs before siem_files, so on a new host neither directory exists yet.
+- name: Create the directory of the script
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ siem_root }}"
+    - "{{ siem_root }}/bin"
+
+- name: Install the script
+  ansible.builtin.template:
+    src: siem-firewall.sh.j2
+    dest: "{{ siem_root }}/bin/siem-firewall"
+    owner: root
+    group: root
+    mode: "0755"
+    validate: /bin/sh -n %s
+
+- name: Install the unit
+  ansible.builtin.template:
+    src: siem-firewall.service.j2
+    dest: /etc/systemd/system/siem-firewall.service
+    owner: root
+    group: root
+    mode: "0644"
+
+# On every run, not only after a change: this also repairs rules that somebody flushed. It prints what it changed.
+- name: Apply the rules
+  ansible.builtin.command:
+    argv: ["{{ siem_root }}/bin/siem-firewall", start]
+  register: siem_firewall_apply
+  changed_when: "'changed' in siem_firewall_apply.stdout"
+
+- name: Apply the rules at every boot
+  ansible.builtin.systemd_service:
+    name: siem-firewall.service
+    daemon_reload: true
+    enabled: true
+    state: started
+  when: not ansible_check_mode  # on a fresh host --check has not installed the unit

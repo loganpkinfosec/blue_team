@@ -1,0 +1,74 @@
+{% set daemon = siem_services_unit %}
+# {{ ansible_managed }}
+[Unit]
+Description={{ 'SIEM collector (ingest and detection)' if daemon == 'siem-collector' else 'SIEM web UI and API' }}
+# Wants, not Requires: upgrading docker.io stops and starts docker.service, and Requires would leave this unit stopped.
+# The daemon reconnects to Mongo by itself.
+Wants=docker.service network-online.target siem-stack.service
+After=docker.service network-online.target siem-stack.service
+# systemctl stop|restart siem.target also stops or restarts this daemon.
+PartOf=siem.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User={{ siem_user }}
+Group={{ siem_group }}
+WorkingDirectory={{ siem_root }}
+ExecStartPre={{ siem_root }}/bin/{{ daemon }} -c deploy/siemd.conf --check
+ExecStart={{ siem_root }}/bin/{{ daemon }} -c deploy/siemd.conf
+# always: also after a clean exit or a plain kill. A bad siemd.conf still stops it (ExecStartPre, StartLimit*).
+Restart=always
+RestartSec=2
+TimeoutStopSec=20
+UMask=0077
+LimitCORE=0
+# 16 workers x 4096 connections + 256 (net.c)
+LimitNOFILE=65792
+
+# Privileges (all ports are above 1024)
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+# PrivateUsers must stay off: the collector checks the uid of the nginx worker (SCM_CREDENTIALS).
+
+# Filesystem
+ProtectSystem=strict
+ReadWritePaths={{ siem_root }}/deploy/run
+InaccessiblePaths=-{{ siem_root }}/deploy/.env
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RemoveIPC=yes
+
+# Kernel and system state
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+KeyringMode=private
+
+# Network and system calls
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+{% if daemon == 'siem-collector' %}
+# Loopback only: nginx in front, Mongo behind. siemd has no such limit because it may send mail.
+IPAddressDeny=any
+IPAddressAllow=localhost
+{% endif %}
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=siem.target

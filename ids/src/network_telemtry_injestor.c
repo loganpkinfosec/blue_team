@@ -63,25 +63,6 @@
 #define MAX_LEN_OF_TLS_CLIENT_HELLO_PACKET 18437
 
 
-typedef enum{
-	rst_ack,
-	fin_ack,
-	
-} tcp_termination;
-
-typedef struct tcp_connection_state{
-	__be32_s_addr;
-	__be32 d_addr;
-	__be16 s_port;
-	__be16 d_port;
-	bool syn;
-	bool syn_ack;
-	bool ack;
-	
-
-}tcp_connection_state;
-
-
 const unsigned char space[] = {0x20, 0x00};
 const unsigned char http_header_ending[] = "Connection: close\r\n\r\n";	
 const unsigned char content_len[] = "Content-Length:       \r\n"; // 16 Value offset 6 spaces for \r\n 
@@ -325,8 +306,10 @@ static inline int configure_network_tap(unsigned char* hostname){
 
 
 #include "parse_tls_sni.c"   // CLAUDE: print_tls_sni()
-#include "multi_thread.c"    // CLAUDE: the worker threads; must come after parse_tls_sni.c
 #include "web_socket.c"      // CLAUDE: web_socket_connect/send/close, the IDS's WebSocket to rulesrv.py
+#include "tcp_track.c"       // CLAUDE: TCP connection tracking; after web_socket.c, which it sends with
+#include "multi_thread.c"    // CLAUDE: the worker threads; after parse_tls_sni.c and tcp_track.c, whose handlers they call
+#include "sensor_stats.c"   // CLAUDE: loss accounting; after tcp_track.c and multi_thread.c, whose counters it reports
 
 // copies key then value (each with its 0x00) into key_pair_values, and their addresses into key_pair_pointers for json_builder()
 static inline void create_key_pair_value(unsigned char* key_pair_values, unsigned char* key_pair_pointers, unsigned char* key, unsigned char* value, long long* total_written_values, long long* total_written_pointers){
@@ -383,14 +366,6 @@ static inline void add_icmp_flow(unsigned char* vals, unsigned char* ptrs, long 
 }
 
 
-static inline void track_tcp_connections(){
-	
-	if ()
-	{
-
-	} 
-}
-
 static inline bool handle_packets(unsigned char* hostname, int socket_fd, web_socket* ws){
 
 	int number_ipv4_packets_parsed = 0x00;
@@ -402,7 +377,8 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd, web_so
 	unsigned char* pointers_to_key_pair_values = mmap(NULL, max_pointer_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 
 	while (total_written_pointers < max_pointer_bytes){ // each TCP/UDP/ICMP packet adds 12 pointers and MAX_NUMBER_OF_JSON_KEY_PAIR_VALUES * 2 is a multiple of 12, so it fills exactly
-		ssize_t n = recvfrom(socket_fd, heap, MAX_PACKET_SIZE, 0x00, NULL, NULL); // We could of provided a new sockaddr_ll for the kernel to populate IE it would of told us if the packets were for us or NOT we know they are not becuase it is a port mirror 
+		ss_wait_begin(); // CLAUDE: loss accounting (sensor_stats.c): time since the last frame was spent busy, not reading
+		ssize_t n = ss_frame(heap, recvfrom(socket_fd, heap, MAX_PACKET_SIZE, MSG_TRUNC, NULL, NULL), MAX_PACKET_SIZE); // CLAUDE: MSG_TRUNC returns a frame's real length so ss_frame can count truncation; it hands back n clamped to the buffer. We could of provided a new sockaddr_ll for the kernel to populate IE it would of told us if the packets were for us or NOT we know they are not becuase it is a port mirror 
 		if (n < (ssize_t)(sizeof(struct ethhdr) + sizeof(struct iphdr))){ continue; } 
 		set_current_packet(heap, n); // CLAUDE: tells post_packet() where this packet ends, so it needs no length
 
@@ -413,7 +389,11 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd, web_so
 			struct iphdr* l3 = (struct iphdr*)((unsigned long long)heap + l2_len);
 
 			short l3_len = (short) (l3->ihl * 0x04);
-			if (l3_len < 20 || l2_len + l3_len > n){ continue; } // bogus IP header length
+			if (l3_len < 20 || l2_len + l3_len > n){ SS_INC(ss_cap.bad_ipv4_header); continue; } // bogus IP header length
+
+			if (l3->protocol == IPPROTO_TCP || l3->protocol == IPPROTO_ICMP){ // CLAUDE: tcp_track.c gets every TCP packet (443 too), and ICMP for its unreachables
+				post_packet(&workers[TCP_TRACK_WORKER], (unsigned char*)l3);
+			}
 			
 			unsigned char* l4 = (void*)((unsigned long long)l3 + l3_len); // L4
 		
@@ -497,7 +477,9 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd, web_so
 	for (long long i = 0x00; i < total_written_pointers / sizeof(char*); i += 12){ // 12 pointers = the 6 key pairs add_flow() or add_icmp_flow() wrote for one packet
 		off = json_builder("flows", (unsigned char**)pointers_to_key_pair_values + i, 12, body, off);
 	}
+	ss_stall_begin(); // CLAUDE: loss accounting: the capture thread reads nothing while this TLS write blocks
 	web_socket_send(ws, body, json_terminate(body, off)); // json_terminate() returns the JSON's length
+	ss_stall_end(SS_FLOW_SEND);
 	munmap(body, MAX_SIZE_HTTP_POST_REQUEST);
 
 	munmap(heap, MAX_PACKET_SIZE); // main() calls this in a loop, so free it every time
@@ -513,11 +495,16 @@ int main(){
 
 	fetch_hostname(hostname);
 	socket_fd = configure_network_tap(hostname);
-	start_all_workers(); // CLAUDE: one thread per entry in workers[], running for the life of the program; handle_packets() feeds them
 		
 	web_socket* ws = malloc(sizeof(web_socket));
 
-	connect_to_ids_websocket(ws);
+	connect_to_ids_websocket(ws); // handle_packets() sends {"flows":...} on this one, from the capture thread
+
+	web_socket* tracker_ws = malloc(sizeof(web_socket)); // CLAUDE: the tracker's own: its worker thread sends on it, and a web_socket isn't thread-safe
+	connect_to_ids_websocket(tracker_ws);
+	if (tcp_track_init(tracker_ws) != 0){ puts("tcp_track: no randomness for the hash seed"); return 1; } // CLAUDE: the tcp_track worker owns tracker_ws from here
+	start_all_workers(); // CLAUDE: one thread per entry in workers[], running for the life of the program; handle_packets() feeds them. After tcp_track_init, so its worker sees tracker_ws
+	ss_start(socket_fd, (const char*)if_name, (const char*)hostname); // CLAUDE: loss accounting: {"sensor_stats":...} every SS_SECONDS on its own WebSocket
 	
 	while (true){
 		printf("Parsing Rulesets\n");

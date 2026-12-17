@@ -1,0 +1,36 @@
+{
+  "format_version": 1,
+  "id": "windows-sysmon",
+  "version": 1,
+  "os": "windows",
+  "label": "Windows (Sysmon-style JSON) — template",
+  "description": "TEMPLATE, disabled. Shows where a Sysmon-like sender's fields go: one event per process creation (EventID 1) linking child to parent by ProcessGuid / ParentProcessGuid. Rename the paths to match your forwarder's JSON, set enabled to true, and run siemd --check.",
+  "enabled": false,
+  "detect": {"all": [
+    {"path": "EventID", "type": "number"},
+    {"path": "Channel", "eq": "Microsoft-Windows-Sysmon/Operational"}
+  ]},
+  "event_type": "EventID",
+  "host": "Computer",
+  "process": {
+    "model": "parent_link",
+    "exec_match": {"path": "EventID", "eq": 1},
+    "node": {"key": "EventData.ProcessGuid", "pid": "EventData.ProcessId", "ppid": "EventData.ParentProcessId",
+             "name": "EventData.OriginalFileName", "image": "EventData.Image", "user": "EventData.User"},
+    "exec": {"time": "TimeCreated", "time_unit": "ms", "filename": "EventData.Image", "exec_argv": null},
+    "parent_link": {"key": "EventData.ProcessGuid", "parent_key": "EventData.ParentProcessGuid"}
+  },
+  "activity": [
+    {"kind": "network", "match": {"path": "EventID", "eq": 3}, "key": "EventData.ProcessGuid", "time": "TimeCreated", "time_unit": "ms",
+     "summary": ["EventData.Protocol", "EventData.DestinationIp", "EventData.DestinationPort"]},
+    {"kind": "file", "match": {"path": "EventID", "eq": 11}, "key": "EventData.ProcessGuid", "time": "TimeCreated", "time_unit": "ms",
+     "summary": ["EventData.TargetFilename"]},
+    {"kind": "image_load", "match": {"path": "EventID", "eq": 7}, "key": "EventData.ProcessGuid", "time": "TimeCreated", "time_unit": "ms",
+     "summary": ["EventData.ImageLoaded"]}
+  ],
+  "icons": [
+    {"when": {"field": "image", "basename_in": ["cmd.exe", "powershell.exe", "pwsh.exe"]}, "icon": "shell"},
+    {"when": {"field": "image", "prefix_in": ["C:\\Windows\\System32\\"]}, "icon": "system"}
+  ],
+  "index_paths": ["EventData.ProcessGuid", "EventData.ParentProcessGuid", "Computer"]
+}

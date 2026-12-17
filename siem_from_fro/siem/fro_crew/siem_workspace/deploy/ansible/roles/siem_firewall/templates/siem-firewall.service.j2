@@ -1,0 +1,20 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Allow-list for the SIEM port {{ siem_front_port | int }} (chain SIEM-FRONT)
+# After everything that may load or flush rules at boot, before Docker starts nginx. Not Before=network-pre.target:
+# with the default dependencies that can be an ordering cycle (cloud-init), and nothing listens before Docker.
+After=network-pre.target ufw.service nftables.service netfilter-persistent.service
+Before=docker.service
+RequiresMountsFor={{ siem_root }}
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart={{ siem_root }}/bin/siem-firewall start
+ExecStop={{ siem_root }}/bin/siem-firewall stop
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+---
+# siem_firewall_enabled belongs to the role siem_firewall; siem_stack_compose to siem_stack (the same compose command).
+siem_services_firewall: "{{ siem_firewall_enabled | default(true) | bool }}"
+siem_services_compose: "{{ [siem_services_docker | default('/usr/bin/docker')] + siem_stack_compose[1:] }}"
+siem_services_target_units: >-
+  {{ (['siem-firewall.service'] if siem_services_firewall else [])
+     + ['siem-stack.service', 'siem-collector.service', 'siemd.service'] }}

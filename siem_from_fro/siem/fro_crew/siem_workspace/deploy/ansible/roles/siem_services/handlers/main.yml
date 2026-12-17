@@ -1,0 +1,16 @@
+---
+# Roles notify the topic "restart siem services". Handlers run in this order: collector, then siemd.
+- name: Restart siem-collector
+  ansible.builtin.systemd_service:
+    name: siem-collector.service
+    daemon_reload: true
+    state: restarted
+  when: not ansible_check_mode
+  listen: restart siem services
+
+- name: Restart siemd
+  ansible.builtin.systemd_service:
+    name: siemd.service
+    state: restarted
+  when: not ansible_check_mode
+  listen: restart siem services

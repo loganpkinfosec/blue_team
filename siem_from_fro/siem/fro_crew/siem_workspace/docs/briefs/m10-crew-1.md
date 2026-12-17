@@ -1,0 +1,5 @@
+# M10 (crew-1): (A) M9 live e2e, then (B) M10 e2e cases
+Read PLAN.md sections M9 and M10 (D52–D56) and CREW_STYLE.md. You own ONLY tests/e2e.sh.
+(A) M9 is LIVE on https://gaia (Fro deployed it). Run tests/e2e.sh against it; report pass/fail per case (M9 block especially) and the ObjectIds it prints. Never print tokens or admin_key.
+(B) Add an m10() block for D52–D55: 401 no auth; close one → 200, GET status=closed shows closure with server closed_at (number, near now) and all fields echoed; second close → 409; unknown/malformed id → 404; validation 400s (missing reasoning, bad enum, unknown key, client closed_at, ai_confidence with analyst, ai_confidence 101, >64 iocs, reasoning >8192); bulk close by ids and by rules → {"closed":n} only counting open ones; groups no longer count closed alerts; DELETE of a closed alert → 409 and bulk delete leaves closed alerts intact; archive filters (disposition, closed_by_kind, from/to). Clean up what you can (open alerts, rules, webhooks; closed alerts are immutable by design — print their ids).
+`bash -n tests/e2e.sh` must pass; do NOT run (B) live (server not deployed yet). Debrief + skipped/risk lines.

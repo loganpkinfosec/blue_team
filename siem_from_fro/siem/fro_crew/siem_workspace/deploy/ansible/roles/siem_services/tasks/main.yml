@@ -1,0 +1,102 @@
+---
+# systemd units: the two daemons, siem-stack (the containers) and siem.target, which holds them together and is what
+# starts at boot. They replace scripts/siem.sh on the target.
+
+# A unit needs the absolute path. On a fresh host --check has not installed Docker yet.
+- name: Look for the docker command
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop: [/usr/bin/docker, /usr/local/bin/docker]
+  register: siem_services_docker_stat
+
+- name: Note the path of the docker command
+  ansible.builtin.set_fact:
+    siem_services_docker: >-
+      {{ (siem_services_docker_stat.results | selectattr('stat.exists') | map(attribute='item') | list
+          + ['/usr/bin/docker']) | first }}
+
+- name: Check that the docker command exists
+  ansible.builtin.assert:
+    that: siem_services_docker_stat.results | selectattr('stat.exists') | list | length > 0
+    fail_msg: Neither /usr/bin/docker nor /usr/local/bin/docker exists (role siem_deps installs Docker).
+    quiet: true
+  when: not ansible_check_mode
+
+# No restart when they change: a restart of siem-stack would stop the containers. The new file counts from the next
+# start; role siem_stack has already brought the containers up to date.
+- name: Install siem-stack.service and siem.target
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [siem-stack.service, siem.target]
+
+- name: Install the units of the daemons
+  ansible.builtin.template:
+    src: siem-daemon.service.j2
+    dest: /etc/systemd/system/{{ siem_services_unit }}.service
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [siem-collector, siemd]
+  loop_control:
+    loop_var: siem_services_unit
+  notify: restart siem services
+
+# A run that changed something and then failed never reached its handlers, and the next run sees no change. So compare
+# the files with the start time of the running daemons. ctime, not mtime: it is when the file got here, whatever time
+# stamp it carries. (web/schemas is not listed: siemd reloads it by itself.)
+- name: Get the age of the files the daemons read at start
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  loop:
+    - "{{ siem_root }}/bin/siem-collector"
+    - "{{ siem_root }}/bin/siemd"
+    - "{{ siem_root }}/deploy/siemd.conf"
+    - "{{ siem_root }}/deploy/certs/gaia.crt"
+    - "{{ siem_root }}/deploy/certs/gaia.key"
+    - /etc/systemd/system/siem-collector.service
+    - /etc/systemd/system/siemd.service
+  register: siem_services_files
+
+# Reports "changed" only for a running daemon that is older than one of the files; a stopped one is started below.
+- name: Look for daemons that still run with older files
+  ansible.builtin.command:
+    argv: [systemctl, show, --timestamp=us+utc, --property=ActiveState, --property=ExecMainStartTimestamp, "{{ item }}.service"]
+  loop: [siem-collector, siemd]
+  register: siem_services_state
+  check_mode: false  # read-only
+  changed_when: >-
+    'ActiveState=active' in siem_services_state.stdout_lines
+    and ((siem_services_state.stdout | regex_search('[0-9]{4}-[0-9-]+ [0-9:]+[.][0-9]+') | to_datetime('%Y-%m-%d %H:%M:%S.%f'))
+         - ('1970-01-01' | to_datetime('%Y-%m-%d'))).total_seconds()
+        < ([0] + (siem_services_files.results | selectattr('stat.exists') | map(attribute='stat.ctime') | list)) | max
+  notify: restart siem services
+
+# Now, not at the end of the play: siem_verify must see the new binaries and configuration. On a first run this is
+# also what starts the daemons, so they start once.
+- name: Restart the daemons if something changed
+  ansible.builtin.meta: flush_handlers
+
+# Earlier versions had WantedBy=multi-user.target, and systemctl enable does not remove the old link.
+- name: Remove the old boot links of the daemons
+  ansible.builtin.file:
+    path: /etc/systemd/system/multi-user.target.wants/{{ item }}.service
+    state: absent
+  loop: [siem-collector, siemd]
+
+# siem.target last: it is what starts everything at boot. Starting siem-stack here changes nothing in Docker.
+- name: Enable and start the units
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    daemon_reload: true
+    enabled: true
+    state: started
+  loop: [siem-stack.service, siem-collector.service, siemd.service, siem.target]
+  when: not ansible_check_mode  # on a fresh host --check has not installed the units

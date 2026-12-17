@@ -1,0 +1,62 @@
+---
+# Deploy the SIEM on one Debian 13 host. See README.md.
+#   ansible-playbook -i inventory.ini site.yml --ask-vault-pass
+- name: Deploy the SIEM
+  hosts: siem
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Check the architecture
+      ansible.builtin.assert:
+        that: ansible_facts['architecture'] == 'x86_64'
+        fail_msg: >-
+          This host is {{ ansible_facts['architecture'] }}. The SIEM is only built for x86_64 (its compiler hardening
+          flags, such as -fcf-protection, do not exist elsewhere).
+        quiet: true
+
+    # Normalised, because paths are compared as text. The daemons run with ProtectHome and PrivateTmp, and /run is
+    # emptied at boot.
+    - name: Check siem_root
+      ansible.builtin.assert:
+        that:
+          - siem_root is match('^(/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$')
+          - siem_root is not match('^/(home|root|tmp|var/tmp|run|var/run)(/|$)')
+        fail_msg: >-
+          siem_root is "{{ siem_root }}". It must be an absolute path without "//", a trailing "/" or parts that start
+          with ".", and not be under /home, /root, /tmp, /var/tmp or /run. The default is /opt/siem.
+        quiet: true
+
+    - name: Check the name and the port
+      ansible.builtin.assert:
+        that:
+          - siem_hostname is match('^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$')
+          - siem_front_port | int > 0
+          - siem_front_port | int < 65536
+          - siem_front_port | int not in [9443, 9444, 27017]
+        fail_msg: >-
+          Check siem_hostname (DNS name) and siem_front_port (1-65535, not 9443, 9444 or 27017) in
+          group_vars/siem/main.yml.
+        quiet: true
+
+    # Without a recipient, siemd would mail the default address compiled into it. The form is the one siemd accepts.
+    - name: Check the recipient of the emails
+      ansible.builtin.assert:
+        that: >-
+          siem_notify_default_to | default('', true)
+          is match('^[A-Za-z0-9_+-]+([.][A-Za-z0-9_+-]+)*@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$')
+        fail_msg: >-
+          siem_notify_enabled is true, so siem_notify_default_to must be one email address
+          (group_vars/siem/main.yml).
+        quiet: true
+      when: siem_notify_enabled | bool or siem_notify_default_to | default('', true) | length > 0
+
+  roles:
+    - role: siem_deps
+    - role: siem_firewall
+    - role: siem_files
+    - role: siem_secrets
+    - role: siem_build
+    - role: siem_stack
+    - role: siem_services
+    - role: siem_verify

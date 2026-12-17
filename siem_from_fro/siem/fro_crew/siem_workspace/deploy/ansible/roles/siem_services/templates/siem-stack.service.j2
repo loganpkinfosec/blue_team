@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+[Unit]
+Description=SIEM containers (MongoDB, nginx)
+# Wants, not Requires: upgrading docker.io stops and starts docker.service, and Requires would stop this unit for good.
+# The containers have restart: unless-stopped, so Docker brings them back by itself; this unit also starts them after a
+# "docker stop" or "docker compose stop".
+Wants=docker.service
+After=docker.service network-online.target{{ ' siem-firewall.service' if siem_services_firewall else '' }}
+PartOf=siem.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory={{ siem_root }}/deploy
+# The command of the role siem_stack. Containers that already run are left alone.
+ExecStart={{ siem_services_compose | join(' ') }} up --detach --wait --wait-timeout 300 mongo nginx
+ExecStop={{ siem_services_compose | join(' ') }} stop nginx mongo
+# A first start may pull images.
+TimeoutStartSec=900
+TimeoutStopSec=120
+# Root, because the Docker socket is root's anyway. The CLI only talks to it.
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=siem.target

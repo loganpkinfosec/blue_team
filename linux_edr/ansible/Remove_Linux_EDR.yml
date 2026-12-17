@@ -1,0 +1,73 @@
+---
+# Undoes Deploy_Linux_EDR.yml: stops kp_ship, unloads kp and deletes the files the deploy installed.
+# The build tools and kernel headers it installed are left in place. (written by Claude)
+- name: Remove the Linux EDR (kp.ko, kp_ship)
+  hosts: all
+  become: true
+  vars:
+    edr_gaia_ip: 10.230.10.171  # as in Deploy_Linux_EDR.yml
+  tasks:
+    - name: Look for the kp_ship service
+      ansible.builtin.stat:
+        path: /etc/systemd/system/kp_ship.service
+      register: edr_unit
+
+    - name: Stop kp_ship
+      ansible.builtin.systemd_service:
+        name: kp_ship
+        state: stopped
+        enabled: false
+      when: edr_unit.stat.exists
+
+    - name: Delete kp_ship
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/kp_ship.service
+        - /etc/kp_ship
+        - /usr/local/sbin/kp_ship
+        - /run/kp_ship.state
+
+    - name: Forget the kp_ship service
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: edr_unit.stat.exists
+
+    - name: Remove the gaia line the deploy added to /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "{{ edr_gaia_ip }} gaia"
+        state: absent
+
+    - name: Unload kp
+      ansible.builtin.command: modprobe -r kp
+      args:
+        removes: /sys/module/kp
+
+    - name: Stop loading kp at boot
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: [/etc/modules-load.d/kp.conf, /etc/modprobe.d/kp.conf, /usr/local/src/linux_edr]
+
+    - name: Find kp.ko for every kernel
+      ansible.builtin.find:
+        paths: /lib/modules
+        patterns: kp.ko
+        recurse: true
+        depth: 3
+      register: edr_kos
+
+    - name: Delete kp.ko
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ edr_kos.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Reindex those kernels' modules
+      ansible.builtin.command: depmod -a {{ item }}
+      loop: "{{ edr_kos.files | map(attribute='path') | map('split', '/') | map(attribute=3) | unique }}"
+      changed_when: true

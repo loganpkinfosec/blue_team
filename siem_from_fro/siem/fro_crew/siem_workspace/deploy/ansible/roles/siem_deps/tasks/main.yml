@@ -1,0 +1,173 @@
+---
+# System packages, the service account and the Docker daemon (Debian, Ubuntu).
+- name: Show the distribution
+  ansible.builtin.debug:
+    msg: "{{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}"
+
+# Docker from a snap sees its own root file system, not the one of the host.
+- name: Look for Docker from a snap
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_checksum: false
+  loop: [/snap/bin/docker, /snap/docker]
+  register: siem_deps_snap
+
+- name: Refuse to use Docker from a snap
+  ansible.builtin.assert:
+    that: siem_deps_snap.results | selectattr('stat.exists') | list | length == 0
+    fail_msg: >-
+      snap Docker cannot bind-mount {{ siem_root }}; remove it: sudo snap remove --purge docker (deletes its containers
+      and volumes), then sudo systemctl restart docker.socket docker.service, then re-run. If systemctl does not know
+      these units, just re-run: the playbook installs Docker.
+    quiet: true
+
+- name: Look for python3-apt
+  ansible.builtin.stat:
+    path: /usr/lib/python3/dist-packages/apt/__init__.py
+    get_checksum: false
+  register: siem_deps_python_apt
+
+# A real run installs python3-apt by itself (the apt module does it); --check must not install anything.
+- name: Decide whether apt can be used
+  ansible.builtin.set_fact:
+    siem_deps_apt: "{{ siem_deps_python_apt.stat.exists or not ansible_check_mode }}"
+
+- name: Warn that the package tasks are skipped
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: python3-apt is not installed on this host, so --check cannot look at the packages and skips them.
+      A real run installs python3-apt and then the packages.
+  when: not siem_deps_apt
+
+- name: Install build and runtime packages
+  ansible.builtin.apt:
+    name:
+      - build-essential
+      - ca-certificates
+      - curl
+      - libssl-dev
+      - make
+      - openssl
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: siem_deps_apt
+
+# dpkg-query, not package_facts: that needs python3-apt as well. It exits with 1 if it does not know one of the names.
+- name: Look for packages from Docker's own repository
+  ansible.builtin.command:
+    argv: [dpkg-query, --show, "--showformat=${db:Status-Status} ${Package}\\n", docker-ce, docker-ce-cli, containerd.io]
+  register: siem_deps_docker_query
+  changed_when: false
+  check_mode: false  # read-only
+  failed_when: siem_deps_docker_query.rc not in [0, 1]
+
+- name: Note whether Docker comes from Docker's own repository
+  ansible.builtin.set_fact:
+    siem_deps_docker_ce: "{{ siem_deps_docker_query.stdout_lines | select('match', 'installed ') | list | length > 0 }}"
+
+# docker.io conflicts with Docker's own packages: on a host that has them, apt would remove them.
+# Debian: docker-cli is only a Recommends of docker.io and docker-compose, so it is named here. docker-compose is v2 and
+# ships the CLI plugin ("docker compose"). Ubuntu: docker.io contains the CLI, docker-compose is still v1.
+- name: Install Docker and Compose v2 from the distribution
+  ansible.builtin.apt:
+    name: >-
+      {{ ['docker.io', 'docker-compose-v2'] if ansible_facts['distribution'] == 'Ubuntu'
+         else ['docker.io', 'docker-cli', 'docker-compose'] }}
+    state: present
+  when:
+    - siem_deps_apt
+    - not siem_deps_docker_ce
+
+- name: Ask for the version of the Compose plugin
+  ansible.builtin.command:
+    argv: [docker, compose, version, --short]
+  register: siem_deps_compose
+  changed_when: false
+  check_mode: false  # read-only
+  failed_when: false  # judged below
+
+# --check on a host that gets Docker from the distribution has not installed it yet
+- name: Check that Docker has the Compose v2 plugin
+  ansible.builtin.assert:
+    that:
+      - siem_deps_compose.rc == 0
+      - siem_deps_compose.stdout is match('v?([2-9]|[1-9][0-9]+)[.]')
+    fail_msg: >-
+      "docker compose" (Compose v2 or later) does not work on this host.
+      {{ "Docker's own packages are installed here, so the playbook does not touch Docker: install docker-ce,
+      docker-ce-cli and docker-compose-plugin from the same repository, then run it again."
+      if siem_deps_docker_ce else "Check the packages docker.io and docker-compose (on Ubuntu docker-compose-v2)." }}
+    quiet: true
+  when: siem_deps_docker_ce or not ansible_check_mode
+
+- name: Create the service group
+  ansible.builtin.group:
+    name: "{{ siem_group }}"
+    system: true
+    state: present
+
+# groups: [] keeps the account out of every supplementary group, docker included (docker group = root).
+- name: Create the service user
+  ansible.builtin.user:
+    name: "{{ siem_user }}"
+    group: "{{ siem_group }}"
+    groups: []
+    append: false
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ siem_root }}"
+    create_home: false
+    state: present
+
+- name: Enable, start and check Docker
+  when: not ansible_check_mode  # on a fresh host --check has not installed the unit
+  block:
+    - name: Enable and start Docker
+      ansible.builtin.systemd_service:
+        name: docker.service
+        enabled: true
+        state: started
+      failed_when: false  # judged by whether the daemon answers
+
+    # docker version, not docker info: some versions of info exit with 0 although there is no daemon.
+    - name: Ask the Docker daemon for its version
+      ansible.builtin.command: &siem_deps_ask
+        argv: [docker, version, --format, "{% raw %}{{.Server.Version}}{% endraw %}"]
+      register: siem_deps_daemon
+      changed_when: false
+      failed_when: false  # repaired below
+
+    # Seen after "snap remove docker": docker.service is active, but /run/docker.sock is gone. The socket cannot be
+    # restarted while the service runs, hence the order.
+    - name: Restart the socket and the daemon of Docker once
+      ansible.builtin.systemd_service:
+        name: "{{ item.name }}"
+        state: "{{ item.state }}"
+        enabled: true
+      loop:
+        - {name: docker.service, state: stopped}
+        - {name: docker.socket, state: restarted}
+        - {name: docker.service, state: started}
+      loop_control:
+        label: "{{ item.name }} {{ item.state }}"
+      when: siem_deps_daemon.rc != 0
+      register: siem_deps_restart
+      failed_when: false  # judged below
+
+    - name: Ask the Docker daemon again
+      ansible.builtin.command: *siem_deps_ask
+      register: siem_deps_daemon_again
+      changed_when: false
+      failed_when: false  # judged below
+      when: siem_deps_daemon.rc != 0
+
+    - name: Check that the Docker daemon answers
+      ansible.builtin.assert:
+        that: siem_deps_daemon.rc == 0 or siem_deps_daemon_again.rc == 0
+        fail_msg: >-
+          The Docker daemon does not answer, not even after a restart of docker.socket and docker.service:
+          {{ siem_deps_daemon_again.stderr | default('') }}
+          See systemctl status docker.socket docker.service and journalctl -u docker.service on the target.
+        quiet: true

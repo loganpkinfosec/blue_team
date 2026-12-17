@@ -1,0 +1,116 @@
+---
+# Proves that the deployment works, then says where to log in. Changes nothing.
+- name: Verify the running SIEM
+  when: not ansible_check_mode
+  block:
+    - name: Check the configuration as the service user
+      ansible.builtin.command:
+        argv: [/usr/sbin/runuser, -u, "{{ siem_user }}", --, "{{ siem_root }}/bin/siemd", -c, deploy/siemd.conf, --check]
+        chdir: "{{ siem_root }}"
+      changed_when: false
+
+    - name: Wait for the web UI behind nginx
+      ansible.builtin.uri:
+        url: https://{{ siem_hostname }}:{{ siem_front_port }}/
+        ca_path: "{{ siem_root }}/deploy/certs/gaia.crt"
+        validate_certs: true
+        use_proxy: false
+        status_code: 200
+        timeout: 5
+      register: siem_verify_ui
+      until: siem_verify_ui is succeeded
+      retries: 30
+      delay: 2
+
+    # A GET on /hook/ is refused by the collector itself (405); nginx answers 502 while the collector is down.
+    - name: Wait for the collector behind nginx
+      ansible.builtin.uri:
+        url: https://{{ siem_hostname }}:{{ siem_front_port }}/hook/x
+        ca_path: "{{ siem_root }}/deploy/certs/gaia.crt"
+        validate_certs: true
+        use_proxy: false
+        status_code: 405
+        timeout: 5
+      register: siem_verify_collector
+      until: siem_verify_collector is succeeded
+      retries: 15
+      delay: 2
+
+    # The collector answers 404 only after it has looked the token up in MongoDB; without a database it answers 503.
+    # The token is random and belongs to no webhook, so nothing is stored.
+    - name: Make up a webhook token
+      ansible.builtin.set_fact:
+        siem_verify_token: "{{ lookup('ansible.builtin.password', '/dev/null', length=43, chars=['ascii_letters', 'digits']) }}"
+
+    - name: Prove that the collector can read the database
+      block:
+        - name: Wait for the answer to an unknown webhook token
+          ansible.builtin.uri:
+            url: https://{{ siem_hostname }}:{{ siem_front_port }}/hook/{{ siem_verify_token }}
+            method: POST
+            body: "{}"
+            headers:
+              Content-Type: application/json
+            ca_path: "{{ siem_root }}/deploy/certs/gaia.crt"
+            validate_certs: true
+            use_proxy: false
+            status_code: 404
+            timeout: 5
+          register: siem_verify_db
+          until: siem_verify_db is succeeded
+          retries: 15
+          delay: 2
+      rescue:
+        - name: Explain why the database check failed
+          ansible.builtin.fail:
+            msg: >-
+              {{ 'The collector cannot use MongoDB' if siem_verify_db.status | default(0) in [500, 503]
+                 else 'Unexpected answer to a webhook request' }}
+              (HTTP {{ siem_verify_db.status | default('none') }}, expected 404).
+              See journalctl -u siem-collector and docker logs siem-mongo.
+
+    - name: Read the service states
+      ansible.builtin.service_facts:
+
+    - name: Check that both daemons are running
+      ansible.builtin.assert:
+        that: ansible_facts.services[item ~ '.service'].state | default('missing') == 'running'
+        fail_msg: "{{ item }} is not running; see journalctl -u {{ item }}"
+        quiet: true
+      loop: [siem-collector, siemd]
+
+    # is-enabled prints one line per unit and exits with 1 if one of them is not enabled; judged below.
+    - name: Ask which units start at boot
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'is-enabled'] + siem_verify_boot_units }}"
+      register: siem_verify_enabled
+      changed_when: false
+      failed_when: false
+      vars: &siem_verify_units
+        siem_verify_boot_units: >-
+          {{ ['docker.service', 'siem.target', 'siem-stack.service', 'siem-collector.service', 'siemd.service']
+             + (['siem-firewall.service'] if siem_firewall_enabled | default(true) | bool else []) }}
+
+    - name: Check that the SIEM starts at boot
+      ansible.builtin.assert:
+        that: siem_verify_enabled.stdout_lines == ['enabled'] * siem_verify_boot_units | length
+        fail_msg: >-
+          Not all of {{ siem_verify_boot_units | join(', ') }} are enabled
+          ({{ siem_verify_enabled.stdout_lines | join(', ') }}{{ ', ' ~ siem_verify_enabled.stderr if siem_verify_enabled.stderr else '' }}).
+          Run the playbook again or see systemctl list-dependencies siem.target.
+        quiet: true
+      vars: *siem_verify_units
+
+    - name: Ask whether siem.target and siem-stack.service are active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, siem.target, siem-stack.service]
+      register: siem_verify_active
+      changed_when: false
+      failed_when: siem_verify_active.stdout_lines != ['active', 'active']
+
+    - name: Show where to log in
+      ansible.builtin.debug:
+        msg:
+          - "URL: https://{{ siem_hostname }}:{{ siem_front_port }}/"
+          - "Login: the admin_key line in {{ siem_root }}/deploy/siemd.conf on the target (not printed here)"
+          - "Certificate to import in the browser: {{ siem_root }}/deploy/certs/gaia.crt"

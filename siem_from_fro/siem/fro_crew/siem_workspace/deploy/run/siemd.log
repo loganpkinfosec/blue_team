@@ -1,0 +1,377 @@
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple rule(s)
+siemd: rules snapshot: 2 simple rule(s)
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple rule(s)
+siemd: rules snapshot: 2 simple rule(s)
+siemd: rules snapshot: 2 simple rule(s)
+siemd: rules snapshot: 2 simple rule(s)
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple rule(s)
+siemd: rules snapshot: 4 simple rule(s)
+siemd: rules snapshot: 3 simple rule(s)
+siemd: rules snapshot: 2 simple rule(s)
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 5 simple/hex rule(s)
+siemd: rules snapshot: 6 simple/hex rule(s)
+siemd: rules snapshot: 5 simple/hex rule(s)
+siemd: rules snapshot: 5 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: search failed: Connection timed out ()
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: dropped redundant index events.received_at
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: dropped redundant index events.received_at
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: dropped redundant index events.category_received
+siemd: dropped redundant index events.webhook_received
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: shutdown complete
+siemd: scan: 40 thread(s)
+siemd: sweep: every 30 s
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 8443 with 16 workers
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: indexes ensured
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 4 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: rules snapshot: 3 simple/hex rule(s)
+siemd: rules snapshot: 2 simple/hex rule(s)
+siemd: shutdown complete
+nohup: failed to run command 'server/build/siemd': No such file or directory
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 9443 with 16 workers
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 9443 with 16 workers
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 9443 with 16 workers
+siemd: indexes ensured
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 9443 with 16 workers
+siemd: indexes ensured
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 9443 with 12 workers
+siemd: dropped redundant index events.received_at
+siemd: dropped redundant index events.category_received
+siemd: dropped redundant index events.webhook_received
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 9443 with 12 workers
+siemd: dropped redundant index alerts.category_matched
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 9443 with 12 workers
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 9443 with 12 workers
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 9443 with 12 workers
+siemd: alerts archive TTL: 30 days: collMod failed: Operation not permitted (not authorized on siem to execute command { collMod: "alerts", index: { name: "closed_at", expireAfterSeconds: 2592000 }, $db: "siem" })
+siemd: worker 0: ensure indexes failed: Operation not permitted (not authorized on siem to execute command { collMod: "alerts", index: { name: "closed_at", expireAfterSeconds: 2592000 }, $db: "siem" })
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: listening on port 9443 with 12 workers
+siemd: alerts archive TTL: 30 days (converted)
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: notify: mailer started (poll 500 ms, one email per alert type per 2000 ms, max 450/day)
+siemd: listening on port 9443 with 12 workers
+siemd: alerts archive TTL: 30 days (ok)
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: notify: mailer started (poll 500 ms, one email per alert type per 2000 ms, max 450/day)
+siemd: listening on port 9443 with 12 workers
+siemd: alerts archive TTL: 30 days (ok)
+siemd: indexes ensured
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: notify: mailer started (poll 500 ms, one email per alert type per 2000 ms, max 450/day)
+siemd: listening on port 9443 with 12 workers
+siemd: alerts archive TTL: 30 days (ok)
+siemd: indexes ensured
+siemd: notify: send log read: 0 email attempt(s) in the last 24 h
+siemd: shutdown complete
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: notify: mailer started (poll 500 ms, one email per alert type per 2000 ms, max 450/day)
+siemd: listening on port 9443 with 12 workers
+siemd: alerts archive TTL: 30 days (ok)
+siemd: indexes ensured
+siemd: notify: send log read: 0 email attempt(s) in the last 24 h
+siemd: shutdown complete
+siemd: schema: 4 loaded (1 enabled), 0 skipped, from web/schemas
+siemd: dbsock: listening on deploy/run/siem-db.sock
+siemd: notify: mailer started (poll 500 ms, one email per alert type per 2000 ms, max 450/day)
+siemd: listening on port 9443 with 12 workers
+siemd: alerts archive TTL: 30 days (ok)
+siemd: notify: send log read: 0 email attempt(s) in the last 24 h
+siemd: indexes ensured

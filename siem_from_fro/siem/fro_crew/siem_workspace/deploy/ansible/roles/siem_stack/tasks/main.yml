@@ -1,0 +1,75 @@
+---
+# One marked block, so a changed siem_hostname replaces the old name.
+- name: Keep the SIEM name in /etc/hosts current
+  ansible.builtin.blockinfile:
+    path: "{{ siem_stack_hosts_file }}"
+    marker: "# {mark} SIEM name (managed by Ansible)"
+    block: "127.0.0.1 {{ siem_hostname }}"
+    state: "{{ 'present' if siem_hosts_entry | bool else 'absent' }}"
+    backup: true
+    unsafe_writes: true   # only used where /etc/hosts cannot be renamed over (a container's bind mount)
+
+# Earlier versions of this role added the same line without the markers.
+- name: Remove the same line outside the block
+  ansible.builtin.replace:
+    path: "{{ siem_stack_hosts_file }}"
+    regexp: '^127\.0\.0\.1 {{ siem_hostname | regex_escape }}\n(?!# END SIEM name)'
+    backup: true
+    unsafe_writes: true
+  when: siem_hosts_entry | bool
+
+- name: Start MongoDB and wait until it is healthy
+  ansible.builtin.command:
+    argv: "{{ siem_stack_compose + ['up', '--detach', '--wait', '--wait-timeout', '300', 'mongo'] }}"
+    chdir: "{{ siem_root }}/deploy"
+  register: siem_stack_mongo
+  changed_when: siem_stack_mongo.stderr | default('') is search(siem_stack_changed_re)
+  when: not ansible_check_mode
+
+# nginx.conf is a single-file bind mount: a running container keeps the old file until it is recreated.
+- name: Get the checksums of the nginx configuration and certificate
+  ansible.builtin.stat:
+    path: "{{ siem_root }}/deploy/{{ item }}"
+    checksum_algorithm: sha256
+  loop: [nginx/nginx.conf, certs/gaia.crt]
+  register: siem_stack_inputs
+
+- name: Read the checksums nginx was last started with
+  ansible.builtin.slurp:
+    src: "{{ siem_root }}/deploy/.nginx.applied"
+  register: siem_stack_stamp
+  failed_when: false
+
+- name: Decide whether nginx must be recreated
+  ansible.builtin.set_fact:
+    siem_stack_want: "{{ siem_stack_inputs.results | map(attribute='stat.checksum', default='') | join(' ') }}"
+    siem_stack_have: "{{ siem_stack_stamp.content | default('') | b64decode | trim }}"
+
+- name: Start nginx
+  ansible.builtin.command:
+    argv: >-
+      {{ siem_stack_compose + ['up', '--detach', '--wait', '--wait-timeout', '120']
+         + (['--force-recreate'] if siem_stack_want != siem_stack_have else []) + ['nginx'] }}
+    chdir: "{{ siem_root }}/deploy"
+  register: siem_stack_nginx
+  changed_when: siem_stack_nginx.stderr | default('') is search(siem_stack_changed_re)
+  when: not ansible_check_mode
+
+- name: Check the nginx configuration inside the container
+  ansible.builtin.command:
+    argv: [docker, exec, siem-nginx, nginx, -t]
+  register: siem_stack_nginx_test
+  changed_when: false
+  until: siem_stack_nginx_test is success
+  retries: 5
+  delay: 2
+  when: not ansible_check_mode
+
+- name: Record what nginx was started with
+  ansible.builtin.copy:
+    content: "{{ siem_stack_want }}\n"
+    dest: "{{ siem_root }}/deploy/.nginx.applied"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not ansible_check_mode

@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>SIEM</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/schemas.js" defer></script>
+<script src="/proctree.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div id="mock-banner" class="mock-banner" hidden>MOCK MODE — no backend, data is fake (key: demo-demo-demo-demo-demo-demo-demo-)</div>
+
+<main id="view-login" class="login-wrap" hidden>
+  <form id="login-form" class="card login-card" autocomplete="off" novalidate>
+    <h1 class="brand"><span class="dot"></span> SIEM</h1>
+    <p class="muted">Enter the admin key to continue.</p>
+    <label for="login-key">Admin key</label>
+    <input id="login-key" name="key" type="password" autocomplete="current-password" spellcheck="false" required>
+    <p id="login-error" class="error" role="alert" hidden></p>
+    <button id="login-btn" type="submit" class="btn primary">Sign in</button>
+  </form>
+</main>
+
+<div id="view-app" hidden>
+  <header class="topbar">
+    <h1 class="brand"><span class="dot"></span> SIEM</h1>
+    <nav id="nav" class="nav"><a class="tab" data-page="hooks" href="#webhooks">Webhooks</a><a class="tab" data-page="search" href="#search">Search</a><a class="tab" data-page="rules" href="#rules">Rules</a><a class="tab" data-page="alerts" href="#alerts">Alerts</a><a class="tab" data-page="archive" href="#archive">Archive</a></nav>
+    <div class="topbar-actions">
+      <button id="btn-refresh" type="button" class="btn">Refresh</button>
+      <button id="btn-create" type="button" class="btn primary">Create webhook</button>
+      <button id="btn-logout" type="button" class="btn ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main class="content">
+    <p id="app-error" class="error banner" role="alert" hidden></p>
+    <p id="copy-live" class="sr-only" aria-live="polite"></p>
+
+    <div id="page-hooks" class="page">
+    <section id="created-box" class="card success" hidden>
+      <h2>Webhook created</h2>
+      <p class="muted">Send events with <code>POST</code> to this URL. Copy it now — it is also shown in the table below.</p>
+      <div class="url-row">
+        <input id="created-url" type="text" readonly aria-label="Webhook URL">
+        <button id="created-copy" type="button" class="btn primary">Copy</button>
+        <button id="created-dismiss" type="button" class="btn ghost">Dismiss</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Webhooks <span id="count" class="muted"></span></h2>
+      <div class="table-wrap">
+        <table id="hooks-table">
+          <thead>
+            <tr><th>Name</th><th>Category</th><th>Transport</th><th>Alert every hit</th><th>Email</th><th class="num">Hits</th><th>Created</th><th>URL</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="hooks-body"></tbody>
+        </table>
+      </div>
+      <p id="empty" class="muted empty" hidden>No webhooks yet. Create one to start ingesting events.</p>
+      <p id="loading" class="muted empty">Loading…</p>
+    </section>
+    </div>
+
+    <section id="page-search" class="page search" hidden>
+      <aside id="ls" class="ls" aria-label="Log Sources">
+        <div class="ls-head"><h2>Log Sources</h2><button id="ls-hide" type="button" class="link">‹ Hide</button></div>
+        <div class="ls-sum"><span id="ls-count"></span><button id="ls-clear" type="button" class="link">Clear</button></div>
+        <input id="ls-filter" type="search" placeholder="Filter" aria-label="Filter log sources" autocomplete="off">
+        <ul id="ls-list" class="ls-list"></ul>
+      </aside>
+      <div class="ws">
+        <div class="ws-top">
+          <button id="ls-show" type="button" class="link" hidden>Log Sources ›</button>
+          <button id="sb-collapse" type="button" class="link" aria-expanded="true" aria-controls="sb">⌃ Collapse Search Bar</button>
+        </div>
+        <div id="sb" class="sb">
+          <div class="sb-col">
+            <span class="sb-label">Search</span>
+            <div class="seg" role="group" aria-label="Query mode"><button type="button" class="seg-b" data-mode="simple" aria-pressed="true">Simple</button><button type="button" class="seg-b" data-mode="nosql" aria-pressed="false">NoSQL</button></div>
+          </div>
+          <div class="sb-col grow">
+            <button id="q-clear" type="button" class="link tiny">Clear</button>
+            <div class="editor"><pre id="q-gutter" class="gutter" aria-hidden="true">1</pre><textarea id="q" rows="1" spellcheck="false" aria-label="Query (Ctrl+Enter runs)" placeholder="Run a blank query to see all data, or type a query"></textarea></div>
+          </div>
+          <div class="sb-col">
+            <span class="sb-label">Sort</span>
+            <div class="seg" role="group" aria-label="Sort order"><button type="button" class="seg-b" data-sort="desc" aria-pressed="true" title="Newest first" aria-label="Newest first">↓</button><button type="button" class="seg-b" data-sort="asc" aria-pressed="false" title="Oldest first" aria-label="Oldest first">↑</button></div>
+          </div>
+          <div class="sb-col tr">
+            <label id="tr-label" for="tr-input" class="sb-label">Time Range</label>
+            <input id="tr-input" type="text" autocomplete="off" spellcheck="false" aria-haspopup="dialog" aria-expanded="false" aria-controls="tr-pop">
+            <div id="tr-pop" class="pop tr-pop" role="dialog" aria-label="Time range" hidden>
+              <div class="tabs small" role="tablist"><button type="button" class="tab" role="tab" data-tt="relative" aria-selected="true">Relative</button><button type="button" class="tab" role="tab" data-tt="range" aria-selected="false">Range</button></div>
+              <div id="tr-rel" class="tr-rel"></div>
+              <div id="tr-range" hidden>
+                <div class="cal-head"><strong id="cal-title"></strong><span><button id="cal-prev" type="button" class="icon" aria-label="Previous month">‹</button><button id="cal-next" type="button" class="icon" aria-label="Next month">›</button></span></div>
+                <div id="cal" class="cal"></div>
+                <div class="tr-in"><input id="tr-sd" placeholder="Start date YYYY-MM-DD" aria-label="Start date"><input id="tr-st" placeholder="Start time HH:MM:SS" aria-label="Start time"></div>
+                <div class="tr-in"><input id="tr-ed" placeholder="End date YYYY-MM-DD" aria-label="End date"><input id="tr-et" placeholder="End time HH:MM:SS" aria-label="End time"></div>
+                <p id="tr-err" class="error" role="alert" hidden></p>
+                <button id="tr-apply" type="button" class="btn wide">Apply</button>
+              </div>
+            </div>
+          </div>
+          <div class="sb-col end">
+            <button id="run" type="button" class="btn primary">Run</button>
+            <span class="menu-wrap"><button id="more" type="button" class="btn icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">⋯</button>
+              <span id="more-menu" class="pop menu" role="menu" hidden><button id="save-q" type="button" role="menuitem">Save query</button></span></span>
+          </div>
+        </div>
+        <div id="sb-mini" class="sb-mini" hidden><span id="mini-sum"></span><code id="mini-q"></code><span id="mini-range" class="muted"></span><button id="mini-run" type="button" class="btn primary small">Run</button></div>
+        <p id="q-hint" class="muted hint"></p>
+        <p id="q-error" class="error banner" role="alert" hidden></p>
+        <p id="ls-banner" class="info">Select one or more logs or log sets on the Log Sources panel to search their data.</p>
+
+        <div class="tabs" role="tablist">
+          <button id="tab-home" type="button" class="tab" role="tab" aria-selected="true" aria-controls="home">Home</button><button id="tab-data" type="button" class="tab" role="tab" aria-selected="false" aria-controls="data">Data</button>
+          <button id="tl-toggle" type="button" class="link push" hidden>Hide Timeline</button>
+        </div>
+
+        <section id="home" class="home" role="tabpanel">
+          <nav class="subnav"><button type="button" data-sub="recent" class="active">Recent Queries</button><button type="button" data-sub="saved">Saved Queries</button><button type="button" data-sub="examples">Example Queries</button></nav>
+          <div class="home-body">
+            <ul id="home-list" class="qlist"></ul>
+            <div id="home-empty" class="steps" hidden>
+              <h3 id="home-empty-title"></h3>
+              <p><strong>Step 1:</strong> On the Log Sources panel, select one or more logs or log sets to search.</p>
+              <p><strong>Step 2:</strong> Enter a query in the <strong>Search</strong> bar. You can also leave it blank to view the complete data set.</p>
+              <p><strong>Step 3:</strong> Set a time range.</p>
+              <p><strong>Step 4:</strong> Click <strong>Run</strong>.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="data" class="data" role="tabpanel" hidden>
+          <p id="ev-ref" class="info" hidden></p><div id="ev-iocs" hidden></div>
+          <div class="data-head"><strong id="d-total"></strong><span id="d-range" class="muted"></span></div>
+          <div id="tl" class="tl"></div>
+          <div class="res-head"><strong>Results</strong><span id="keys-sum" class="push"></span>
+            <span class="menu-wrap"><button id="keys-btn" type="button" class="icon" aria-label="Choose keys" aria-haspopup="dialog" aria-expanded="false">⚙</button>
+              <div id="keys-pop" class="pop keys-pop" role="dialog" aria-label="Keys" hidden></div></span></div>
+          <div class="table-wrap"><table id="res" class="res">
+            <thead><tr><th>Actions</th><th id="th-time">Event Time</th><th>Source</th><th>Log Entry</th></tr></thead>
+            <tbody id="res-body"></tbody></table></div>
+          <p id="d-msg" class="muted empty" hidden></p>
+          <button id="more-btn" type="button" class="btn" hidden>Load more</button>
+        </section>
+      </div>
+    </section>
+
+    <section id="page-rules" class="page" hidden>
+      <form id="rule-form" class="card" novalidate>
+        <h2 id="r-title">New rule</h2>
+        <div class="grid">
+          <div><label for="r-name">Name</label><input id="r-name" type="text" maxlength="128" autocomplete="off">
+            <div class="mode-row">
+              <label class="check"><input type="radio" name="r-mode" value="basic" checked> Basic</label>
+              <label class="check"><input type="radio" name="r-mode" value="nosql"> NoSQL</label>
+            </div>
+            <label class="check"><input id="r-enabled" type="checkbox" checked> Enabled</label>
+            <label class="check"><input id="r-email" type="checkbox" aria-describedby="r-email-th"> Email on alert</label>
+            <p id="r-email-th" class="muted hint">One email per alert type at most every 2 s; alerts in between are bundled into the next email.</p>
+            <label for="r-email-to">Email recipient <span class="muted">(optional, one address)</span></label>
+            <input id="r-email-to" type="email" maxlength="254" autocomplete="off" spellcheck="false" aria-describedby="r-email-hint">
+            <p id="r-email-hint" class="muted hint">Leave empty to use the default recipient.</p></div>
+          <div id="r-basic">
+            <label>Strings that must be present <span class="muted">(any one, 1–16)</span></label><div id="r-present" class="terms"></div>
+            <button id="r-add-p" type="button" class="btn small">+ Add string</button>
+            <label>Strings that must NOT be present <span class="muted">(none of them, 0–16)</span></label><div id="r-absent" class="terms"></div>
+            <button id="r-add-a" type="button" class="btn small">+ Add string</button></div>
+          <div id="r-nosql" hidden><label for="r-pattern">Filter</label><textarea id="r-pattern" rows="3" spellcheck="false"></textarea></div>
+          <div><label>Telemetry sources <span class="muted">(at least one)</span></label><div id="r-srcs" class="checks"></div></div>
+        </div>
+        <p id="r-hint" class="muted hint"></p>
+        <p id="r-error" class="error" role="alert" hidden></p>
+        <button id="r-go" type="submit" class="btn primary">Create rule</button>
+        <button id="r-cancel" type="button" class="btn" hidden>Cancel</button>
+      </form>
+      <section class="card">
+        <h2>Rules <span id="r-count" class="muted"></span></h2>
+        <div class="table-wrap"><table id="r-table" hidden>
+          <thead><tr><th>Name</th><th>Mode</th><th>Pattern</th><th>Sources</th><th>Enabled</th><th>Email</th><th>Created</th><th></th></tr></thead>
+          <tbody id="r-body"></tbody></table></div>
+        <p id="r-empty" class="muted empty" hidden>No rules yet.</p>
+      </section>
+    </section>
+
+    <section id="page-alerts" class="page" hidden>
+      <section id="a-linked" class="card linked-card" aria-labelledby="a-linked-h" hidden>
+        <h2 id="a-linked-h">Linked alert</h2>
+        <p id="a-linked-note" class="muted" hidden></p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Time</th><th>Rule</th><th>Mode</th><th>Category</th><th>Source</th><th>Event</th><th>Actions</th></tr></thead>
+          <tbody id="a-linked-body"></tbody></table></div>
+      </section>
+      <section class="card">
+        <h2>Alerts by name</h2>
+        <p class="muted">Closing alerts archives them with a closure record (who, when, why). Closing is not deleting: closed alerts move to the <a href="#archive">Archive</a>.</p>
+        <div class="table-wrap"><table id="g-table" hidden>
+          <thead><tr><th>Alert name</th><th class="num">Open</th><th>Last</th><th>Actions</th></tr></thead>
+          <tbody id="g-body"></tbody></table></div>
+        <p id="g-empty" class="muted empty" hidden>No open alerts.</p>
+        <p id="a-msg" class="muted" role="status" hidden></p>
+      </section>
+      <section class="card">
+        <details id="n-panel" class="notify">
+          <summary><h2>Email notifications <span id="n-state" class="muted"></span></h2></summary>
+          <dl id="n-status" class="kv"></dl>
+          <p id="n-cap" class="error" role="alert" hidden></p>
+          <p id="n-load" class="error" role="alert" hidden></p>
+          <form id="n-form" class="inline-form" novalidate>
+            <label for="n-to">Send a test email to <span class="muted">(optional)</span></label>
+            <input id="n-to" type="email" maxlength="254" autocomplete="off" spellcheck="false">
+            <button id="n-test" type="submit" class="btn">Send test email</button>
+            <button id="n-refresh" type="button" class="btn ghost">Refresh</button>
+          </form>
+          <p id="n-msg" class="muted" role="status" aria-live="polite" hidden></p>
+        </details>
+      </section>
+      <section class="card">
+        <h2>Open alerts <span id="a-count" class="muted"></span></h2>
+        <label class="check"><input id="a-all" type="checkbox"> Show all matches (including older matches recorded without an alert)</label>
+        <p id="a-filter" class="muted" hidden><span></span> <button id="a-unfilter" type="button" class="btn small">Show all</button></p>
+        <div class="table-wrap"><table id="a-table" hidden>
+          <thead><tr><th>Time</th><th>Rule</th><th>Mode</th><th>Category</th><th>Source</th><th>Event</th><th>Actions</th></tr></thead>
+          <tbody id="a-body"></tbody></table></div>
+        <p id="a-empty" class="muted empty" hidden>No open alerts.</p>
+      </section>
+    </section>
+
+    <section id="page-archive" class="page" hidden>
+      <section id="ar-linked" class="card linked-card" aria-labelledby="ar-linked-h" hidden>
+        <h2 id="ar-linked-h">Linked alert</h2>
+        <p id="ar-linked-note" class="muted" hidden></p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Closed</th><th>Alert</th><th>Closed by</th><th>Disposition</th><th>Severity</th><th>Closure record</th></tr></thead>
+          <tbody id="ar-linked-body"></tbody></table></div>
+      </section>
+      <form id="ar-form" class="card" novalidate>
+        <h2>Archive <span id="ar-count" class="muted"></span></h2>
+        <p class="muted">Closed alerts with their closure records. Read-only: archived alerts cannot be reopened or edited.</p>
+        <p id="ar-retention" class="note" hidden></p>
+        <div class="grid">
+          <div><label for="ar-dispo">Disposition</label><select id="ar-dispo"><option value="">Any</option></select></div>
+          <div><label for="ar-kind">Closed by</label><select id="ar-kind"><option value="">Anyone</option><option value="analyst">Analyst</option><option value="ai">AI</option></select></div>
+          <div><label for="ar-from">Closed from <span class="muted">(local time, inclusive)</span></label><input id="ar-from" type="datetime-local"></div>
+          <div><label for="ar-to">Closed to <span class="muted">(inclusive, whole minute)</span></label><input id="ar-to" type="datetime-local"></div>
+        </div>
+        <p id="ar-error" class="error" role="alert" hidden></p>
+        <button id="ar-go" type="submit" class="btn primary">Apply filters</button>
+        <button id="ar-reset" type="button" class="btn">Clear</button>
+        <div class="table-wrap"><table id="ar-table" hidden>
+          <thead><tr><th>Closed</th><th>Alert</th><th>Closed by</th><th>Disposition</th><th>Severity</th><th>Closure record</th></tr></thead>
+          <tbody id="ar-body"></tbody></table></div>
+        <p id="ar-empty" class="muted empty" hidden>No closed alerts match.</p>
+      </form>
+    </section>
+  </main>
+</div>
+
+<dialog id="create-dialog" class="dialog">
+  <form id="create-form" method="dialog" novalidate>
+    <h2 id="create-title">Create webhook</h2>
+    <label for="f-name">Name <span class="muted">(1–128 characters)</span></label>
+    <input id="f-name" name="name" type="text" maxlength="256" autocomplete="off" required>
+    <p id="e-name" class="error" hidden></p>
+
+    <label for="f-desc">Description <span class="muted">(max 1024)</span></label>
+    <textarea id="f-desc" name="description" rows="3" maxlength="2048"></textarea>
+    <p id="e-desc" class="error" hidden></p>
+
+    <label for="f-cat">Log category</label>
+    <select id="f-cat" name="category">
+      <option value="network">Network</option>
+      <option value="endpoint">Endpoint</option>
+      <option value="service">Service</option>
+      <option value="third_party">Third party</option>
+      <option value="misc" selected>Misc</option>
+    </select>
+
+    <label for="f-transport">Transport</label>
+    <select id="f-transport" name="transport">
+      <option value="post" selected>POST (https://)</option>
+      <option value="websocket">WebSocket (wss://)</option>
+    </select>
+
+    <div id="token-box">
+      <label for="f-token">Custom URI <span class="muted">(optional)</span></label>
+      <input id="f-token" type="text" maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="f-token-hint e-token">
+      <p id="f-token-hint" class="muted hint">Paste your own https://…/hook/&lt;token&gt; or wss://…/hook/&lt;token&gt; URI, or the token alone. Leave empty to have the SIEM generate one. The token is 32 random bytes in base64url; make one with <code>openssl rand -base64 32 | tr '+/' '-_' | tr -d '='</code></p>
+      <p id="e-token" class="error" role="alert" hidden></p>
+    </div>
+
+    <label class="check"><input id="f-alert" name="alert_on_hit" type="checkbox" aria-describedby="f-alert-hint"> Alert on every hit (no rule needed)</label>
+    <p id="f-alert-hint" class="muted hint">Every event received becomes an alert. Use it for feeds such as an IDS, where every event matters. Up to 100 alerts/s per webhook; extra events are still stored.</p>
+
+    <label class="check"><input id="f-email" type="checkbox" aria-describedby="f-email-th"> Email on alert</label>
+    <p id="f-email-th" class="muted hint">One email per alert type at most every 2 s; alerts in between are bundled into the next email.</p>
+    <label for="f-email-to">Email recipient <span class="muted">(optional, one address)</span></label>
+    <input id="f-email-to" type="email" maxlength="254" autocomplete="off" spellcheck="false" aria-describedby="f-email-hint">
+    <p id="f-email-hint" class="muted hint">Leave empty to use the default recipient.</p>
+    <p id="e-email" class="error" hidden></p>
+
+    <p id="create-error" class="error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="create-cancel" type="button" class="btn ghost">Cancel</button>
+      <button id="create-submit" type="submit" class="btn primary">Create</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="close-dialog" class="dialog" aria-labelledby="c-title" aria-describedby="c-note c-retention c-optional">
+  <form id="close-form" method="dialog" novalidate>
+    <h2 id="c-title">Close alert</h2>
+    <p id="c-note" class="note"></p>
+    <p id="c-retention" class="muted" hidden></p>
+    <p id="c-optional" class="muted">Every field is optional; you can close with an empty record. "Closed by" defaults to SOC analyst.</p>
+    <div class="grid">
+      <div><label for="c-kind">Closed by</label>
+        <select id="c-kind"><option value="analyst" selected>SOC analyst</option><option value="ai">AI agent</option></select></div>
+      <div><label id="c-by-l" for="c-by">Analyst name</label><input id="c-by" type="text" maxlength="128" autocomplete="off">
+        <p id="ce-by" class="error" hidden></p></div>
+    </div>
+    <div class="grid">
+      <div><label for="c-dispo">Disposition <span class="muted">(optional)</span></label><select id="c-dispo"><option value="">—</option></select></div>
+      <div><label for="c-sev">Severity <span class="muted">(optional)</span></label><select id="c-sev"><option value="">—</option></select></div>
+    </div>
+    <div id="c-ai" hidden><label for="c-conf">AI confidence <span class="muted">(0–100, optional)</span></label>
+      <input id="c-conf" type="number" min="0" max="100" step="1"><p id="ce-conf" class="error" hidden></p></div>
+    <label for="c-reason">Reasoning <span class="muted">(optional, up to 8192 characters)</span></label>
+    <textarea id="c-reason" rows="4" maxlength="8192"></textarea><p id="ce-reason" class="error" hidden></p>
+    <label for="c-actions">Actions taken <span class="muted">(optional)</span></label>
+    <textarea id="c-actions" rows="2" maxlength="4096"></textarea><p id="ce-actions" class="error" hidden></p>
+    <label for="c-iocs">IOCs <span class="muted">(optional, one per line, up to 64)</span></label>
+    <textarea id="c-iocs" rows="2" spellcheck="false"></textarea><p id="ce-iocs" class="error" hidden></p>
+    <label for="c-ticket">Ticket reference <span class="muted">(optional)</span></label>
+    <input id="c-ticket" type="text" maxlength="256" autocomplete="off"><p id="ce-ticket" class="error" hidden></p>
+    <p id="c-error" class="error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="c-cancel" type="button" class="btn ghost">Cancel</button>
+      <button id="c-go" type="submit" class="btn primary">Close alert</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="ui-dialog" class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ui-title" aria-describedby="ui-body">
+  <form id="ui-form" method="dialog" novalidate>
+    <h2 id="ui-title"></h2>
+    <p id="ui-body" hidden></p>
+    <label id="ui-label" for="ui-input" hidden></label>
+    <input id="ui-input" type="text" autocomplete="off" hidden>
+    <p id="ui-error" class="error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="ui-cancel" type="button" class="btn ghost">Cancel</button>
+      <button id="ui-ok" type="submit" class="btn primary">OK</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="pt-dialog" class="pt-dialog" aria-modal="true" aria-labelledby="pt-title" aria-describedby="pt-sub">
+  <div class="pt-head">
+    <div class="pt-titles"><h2 id="pt-title">Process tree</h2><p id="pt-sub" class="muted"></p></div>
+    <div class="pt-tools" role="group" aria-label="Zoom">
+      <button id="pt-zout" type="button" class="btn small ghost" aria-label="Zoom out">−</button>
+      <span id="pt-zoom" class="pt-zoom" aria-live="off">100%</span>
+      <button id="pt-zin" type="button" class="btn small ghost" aria-label="Zoom in">+</button>
+      <button id="pt-fit" type="button" class="btn small ghost">Fit</button>
+      <button id="pt-close" type="button" class="btn small">Close</button>
+    </div>
+  </div>
+  <div id="pt-banners" class="pt-banners"></div>
+  <div class="pt-body">
+    <p id="pt-msg" class="pt-msg" role="status"></p>
+    <svg id="pt-svg" class="pt-svg" role="tree" aria-label="Process tree, arrow keys move, Enter opens details" hidden><g id="pt-world"></g></svg>
+    <aside id="pt-side" class="pt-side" aria-labelledby="pt-side-title" hidden></aside>
+  </div>
+  <p class="pt-help muted">Drag to pan · wheel or + / − to zoom · arrow keys move · Enter opens details · Esc closes</p>
+</dialog>
+<svg class="pt-icons" aria-hidden="true" focusable="false" width="0" height="0">
+  <symbol id="ic-shell" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 9l3 3-3 3M11 15h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-interpreter" viewBox="0 0 24 24"><path d="M8 5L3 12l5 7M16 5l5 7-5 7M14 4l-4 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-network" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="ic-system" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="ic-kernel" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="9.5" y="9.5" width="5" height="5" fill="currentColor"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="ic-container" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5M12 12v10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-package" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 7l3-4h12l3 4M12 3v8M9 11h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-editor" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z M14 6l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="ic-unknown" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17" r="1.1" fill="currentColor"/></symbol>
+</svg>
+</body>
+</html>

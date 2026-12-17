@@ -1,0 +1,4 @@
+# M10-R (crew-3): retention copy in the UI (D57)
+Read PLAN.md "M10-R". Server (not yet deployed) adds GET /api/archive/policy → {"retention_days":N} (ROUTE_AUTH). You own web/*.
+Do: fetch the policy once after login (fallback: hide the sentence if the call fails — don't hardcode 30). Close dialog + Archive tab show: "Closed alerts are kept in the archive for N days after closing, then deleted automatically." Each Archive row shows "Deleted on <local date>" = closed_at + N days. mock.js: implement the endpoint (30). Decision (Fro): archive rows keep the rule name AT MATCH TIME (audit record) — no change there.
+Verify: no_browser_dialogs PASS; mock harness incl. new checks (sentence with N from mock, deletion date math across a DST/month boundary, hidden on policy failure). No daemon restarts. Short debrief + skipped/risk.

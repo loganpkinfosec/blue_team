@@ -1,0 +1,29 @@
+{
+  "format_version": 1,
+  "id": "ios",
+  "version": 1,
+  "os": "ios",
+  "label": "iOS / macOS (Endpoint Security-style) — template",
+  "description": "TEMPLATE, disabled. For an Endpoint Security-style exec event that carries the process audit token and its parent's. Replace the paths with your sender's field names, set enabled to true, and run siemd --check.",
+  "enabled": false,
+  "detect": {"all": [
+    {"path": "event_type", "in": ["exec", "fork", "exit"]},
+    {"path": "process.audit_token", "type": "string"}
+  ]},
+  "event_type": "event_type",
+  "host": "hostname",
+  "process": {
+    "model": "parent_link",
+    "exec_match": {"path": "event_type", "eq": "exec"},
+    "node": {"key": "process.audit_token", "pid": "process.pid", "ppid": "process.ppid",
+             "name": "process.name", "image": "process.executable", "uid": "process.uid"},
+    "exec": {"time": "time", "time_unit": "s", "filename": "process.executable", "argv": {"path": "args", "join": "none"}, "exec_argv": null},
+    "parent_link": {"key": "process.audit_token", "parent_key": "process.parent_audit_token"}
+  },
+  "activity": [],
+  "icons": [
+    {"when": {"field": "image", "prefix_in": ["/System/", "/usr/libexec/", "/sbin/"]}, "icon": "system"},
+    {"when": {"field": "name", "basename_in": ["zsh", "bash", "sh"]}, "icon": "shell"}
+  ],
+  "index_paths": ["process.audit_token", "process.parent_audit_token", "hostname"]
+}
