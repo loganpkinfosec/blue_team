@@ -1,0 +1,1 @@
+/usr/bin/ansible -i /opt/ansible/inventory/Rapid7_Sensors.yml all --become   -m systemd -a 'name=docker enabled=yes state=started'   --vault-password-file /opt/ansible/secrets/vault_password_Sensors.txt

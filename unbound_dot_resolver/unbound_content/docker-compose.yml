@@ -1,0 +1,35 @@
+services:
+  unbound:
+    build: .
+    image: unbound-dot:latest
+    container_name: unbound-dot
+    hostname: unbound-dot             # sent as the dnstap identity -> "identity" in SIEM events
+    restart: always
+    logging:                          # cap `docker logs`; /var/log/unbound has its own
+      driver: json-file               # rotation, see logrotate.conf
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "53:53/udp"
+      - "53:53/tcp"
+      - "853:853/tcp"
+    volumes:
+      - ./tls:/etc/unbound/tls:ro     # your real internal-PKI cert/key -- TODO
+      - unbound-lib:/var/lib/unbound  # root.key + unbound-control certs, persisted
+      - unbound-log:/var/log/unbound
+    environment:                      # set these in a .env file next to this compose file
+      - SIEM_WEBHOOK_URL=${SIEM_WEBHOOK_URL:-}
+      - SIEM_AUTH_HEADER=${SIEM_AUTH_HEADER:-}
+      - SIEM_VERIFY_TLS=${SIEM_VERIFY_TLS:-yes}
+      - SIEM_BATCH_SIZE=${SIEM_BATCH_SIZE:-1}
+      - OPNSENSE_URL=${OPNSENSE_URL:-}          # https://<firewall>, empty = allowlister off
+      - OPNSENSE_KEY=${OPNSENSE_KEY:-}
+      - OPNSENSE_SECRET=${OPNSENSE_SECRET:-}
+      - OPNSENSE_ALIAS=${OPNSENSE_ALIAS:-dns_allow}  # each resolver needs its own alias
+    cap_add:
+      - NET_BIND_SERVICE              # needed to bind ports 53/853 without full root
+
+volumes:
+  unbound-lib:
+  unbound-log:

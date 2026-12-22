@@ -1,0 +1,65 @@
+---
+# Deploy the Unbound DNS-over-TLS resolver container to remote hosts.
+# Needs: unbound.zip next to this playbook (zip root must contain
+#        unbound_dot_resolver/files/...), docker engine + the compose v2
+#        plugin, and `unzip` already on the remote hosts.
+- name: Deploy unbound DoT resolver
+  hosts: all
+  become: true
+  serial: 1                 # one sensor at a time, in inventory order
+  any_errors_fatal: true    # a failure on any node aborts the whole run
+  vars:
+    src_zip: "{{ playbook_dir }}/unbound.zip"
+    deploy_dir: /opt
+    compose_dir: "{{ deploy_dir }}/unbound_dot_resolver/files"
+
+  tasks:
+    # Every docker command below needs the daemon, so make sure it is up first.
+    - name: Ensure docker is enabled and started
+      ansible.builtin.systemd:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Check for an existing deployment
+      ansible.builtin.stat:
+        path: "{{ compose_dir }}/docker-compose.yml"
+      register: existing
+
+    # Free our ports before the pre-flight check. `down` keeps named volumes.
+    - name: Stop the prior container if present
+      ansible.builtin.command:
+        cmd: docker compose down
+        chdir: "{{ compose_dir }}"
+      when: existing.stat.exists
+      changed_when: true
+
+    - name: Look for anything still listening on 53 (udp/tcp) or 853 (tcp)
+      ansible.builtin.command:
+        cmd: ss -lntuH sport = :53 or sport = :853
+      register: dns_ports
+      changed_when: false
+
+    - name: Abort if 53/853 are not free
+      ansible.builtin.fail:
+        msg: |
+          Ports 53/853 are in use on {{ inventory_hostname }}, refusing to deploy.
+          Offending listeners (likely systemd-resolved's stub -- disable it first):
+          {{ dns_ports.stdout }}
+      when: dns_ports.stdout | trim | length > 0
+
+    - name: Copy and extract unbound.zip to {{ deploy_dir }}
+      ansible.builtin.unarchive:
+        src: "{{ src_zip }}"
+        dest: "{{ deploy_dir }}"
+
+    # `up --build` builds the image, so no separate `docker build` step is needed.
+    - name: Build image and start the container
+      ansible.builtin.command:
+        cmd: docker compose up -d --build
+        chdir: "{{ compose_dir }}"
+
+    # Only reached if this node fully succeeded (any_errors_fatal aborts otherwise).
+    - name: Settle 15s before the next node
+      ansible.builtin.pause:
+        seconds: 15

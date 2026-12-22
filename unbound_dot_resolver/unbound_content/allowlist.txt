@@ -1,0 +1,6 @@
+# Domains clients may reach through OPNsense, one per line. Subdomains included.
+# After editing: docker compose up -d --build
+google.com
+rapid7.com
+meneses.law
+loganklein.tech

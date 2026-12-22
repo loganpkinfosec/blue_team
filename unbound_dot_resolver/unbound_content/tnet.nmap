@@ -1,0 +1,4 @@
+# Nmap 7.94SVN scan initiated Tue Oct 13 13:12:08 2026 as: nmap -sn -oA tnet 10.230.30.0/24
+Nmap scan report for 10.230.30.1
+Host is up (0.00065s latency).
+# Nmap done at Tue Oct 13 13:12:11 2026 -- 256 IP addresses (1 host up) scanned in 3.03 seconds
