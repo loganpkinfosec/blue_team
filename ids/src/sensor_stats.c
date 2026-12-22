@@ -16,8 +16,14 @@
  * Every SS_SECONDS the stats thread sends {"sensor_stats":{...}} on its own
  * WebSocket (nothing else may send on another thread's), and reconnects if the
  * server went away, so the stats survive what kills the other connections. Every count is
- * cumulative since start: a lost stats message loses nothing, and the SIEM alerts
- * on the difference between two.
+ * cumulative since start: a lost stats message loses nothing.
+ *
+ * If packets were dropped since the last check, the same thread first sends
+ *     {"packet_loss_alert":{"host":..,"interface":..,"seconds":10,"dropped":57,
+ *                           "nic":0,"softnet":0,"kernel":57,"queues":{"https":0,..}}}
+ * dropped = the sum of the rest, all counted over the last "seconds". So at most one alert
+ * every SS_SECONDS, however bad it gets, and none while nothing is lost. If it can't be
+ * sent, the next one covers that time too.
  *
  * Where a packet or a flow can be lost, in the order it flows, and what counts it:
  *   nic      /proc/net/dev for the interface (this netns only). rx_dropped includes
@@ -48,6 +54,7 @@
 #include <errno.h>
 #include <time.h>           // clock_gettime, clock_nanosleep
 #include <pthread.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <linux/if_packet.h> // PACKET_STATISTICS, struct tpacket_stats
 
@@ -56,6 +63,9 @@
 #endif
 #define SS_HOST RULESET_PROVIDER_IP
 #define SS_URI "/ids/websocket"
+#ifndef POLLRDHUP
+#define POLLRDHUP 0x2000 // the peer closed its side. poll.h only defines it with _GNU_SOURCE
+#endif
 
 enum { SS_ALERT, SS_RULE_REFRESH, SS_FLOW_SEND, SS_STALLS };
 static const char* ss_stall_name[SS_STALLS] = { "alert_post", "rule_refresh", "flow_send" };
@@ -246,11 +256,43 @@ static inline int ss_build(char* b, int cap, uint64_t seq, uint64_t* busy_prev, 
 	return n < cap ? n : -1;
 }
 
+// everywhere a packet can be dropped: the interface, a CPU's backlog, the capture socket, then each worker's queue
+enum { SS_LOST_NIC, SS_LOST_SOFTNET, SS_LOST_KERNEL, SS_LOST_QUEUES, SS_LOST_PLACES = SS_LOST_QUEUES + NUMBER_OF_WORKERS };
+
+// What was dropped since told[], the counts the server already knows about, as a packet_loss_alert in b. Returns its
+// length, or 0 if nothing was. Fills lost[] with the counts now: copy it to told[] once the alert is sent
+static inline int ss_loss_alert(char* b, int cap, uint64_t told[SS_LOST_PLACES], uint64_t lost[SS_LOST_PLACES], uint64_t seconds){
+	uint64_t nic[4], since[SS_LOST_PLACES], total = 0;
+	lost[SS_LOST_NIC] = ss_read_nic(nic) == 0 ? nic[2] : told[SS_LOST_NIC];
+	lost[SS_LOST_SOFTNET] = ss_read_softnet();
+	lost[SS_LOST_KERNEL] = SS_GET(ss_kernel.drops);
+	for (int i = 0; i < NUMBER_OF_WORKERS; i++){
+		worker* w = &workers[i];
+		lost[SS_LOST_QUEUES + i] = SS_GET(w->dropped_full) + SS_GET(w->dropped_nomem) + SS_GET(w->dropped_no_thread);
+	}
+	for (int k = 0; k < SS_LOST_PLACES; k++){
+		if (lost[k] < told[k]){ told[k] = lost[k]; } // the counter started over: the interface was reset
+		since[k] = lost[k] - told[k];
+		total += since[k];
+	}
+	if (!total){ return 0; }
+
+	int n = snprintf(b, cap, "{\"packet_loss_alert\":{\"host\":\"%s\",\"interface\":\"%s\",\"seconds\":%llu,\"dropped\":%llu,"
+		"\"nic\":%llu,\"softnet\":%llu,\"kernel\":%llu,\"queues\":{", ss_hostname, ss_if, (unsigned long long)seconds, (unsigned long long)total,
+		(unsigned long long)since[SS_LOST_NIC], (unsigned long long)since[SS_LOST_SOFTNET], (unsigned long long)since[SS_LOST_KERNEL]);
+	for (int i = 0; i < NUMBER_OF_WORKERS && n < cap; i++){
+		n += snprintf(b + n, cap - n, "%s\"%s\":%llu", i ? "," : "", workers[i].name, (unsigned long long)since[SS_LOST_QUEUES + i]);
+	}
+	if (n < cap){ n += snprintf(b + n, cap - n, "}}}"); }
+	return n < cap ? n : 0;
+}
+
 static inline void* ss_thread(void* arg){
 	(void)arg;
 	web_socket ws = { .fd = -1 };
-	char buf[8192];
+	char buf[8192], alert[1024];
 	uint64_t seq = 0, busy_prev = 0, at_prev = ss_ns();
+	uint64_t told[SS_LOST_PLACES] = { [SS_LOST_NIC] = ss_nic_base[2], [SS_LOST_SOFTNET] = ss_softnet_base }, lost[SS_LOST_PLACES], told_at = at_prev;
 	struct timespec next;
 	clock_gettime(CLOCK_MONOTONIC, &next);
 	for (;;){
@@ -259,7 +301,17 @@ static inline void* ss_thread(void* arg){
 		if (!SS_GET(ss_hold)){ ss_read_kernel(); } // during a stall the capture thread is reading it
 		int n = ss_build(buf, sizeof(buf), ++seq, &busy_prev, &at_prev);
 		if (n < 0){ continue; }
+		if (ws.open){ // the first write after the server hangs up still succeeds, and an alert would be lost without an error: look first
+			struct pollfd p = { .fd = ws.fd, .events = POLLRDHUP };
+			poll(&p, 1, 0);
+			if (p.revents & (POLLRDHUP | POLLHUP | POLLERR)){ web_socket_close(&ws); }
+		}
 		if (!ws.open && web_socket_connect(&ws, (unsigned char*)SS_HOST, (unsigned char*)SS_URI) != 0){ continue; } // counts are cumulative: the next one catches up
+		uint64_t now = ss_ns();
+		int alert_len = ss_loss_alert(alert, sizeof(alert), told, lost, (now - told_at + 500000000ull) / 1000000000ull);
+		if (alert_len && web_socket_send(&ws, (unsigned char*)alert, alert_len) != 0){ web_socket_close(&ws); continue; } // told[] stays: the next alert includes these
+		memcpy(told, lost, sizeof(told));
+		told_at = now;
 		if (web_socket_send(&ws, (unsigned char*)buf, n) != 0){ web_socket_close(&ws); }
 	}
 	return NULL;

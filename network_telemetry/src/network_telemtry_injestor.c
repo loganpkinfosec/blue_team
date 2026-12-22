@@ -305,11 +305,13 @@ static inline int configure_network_tap(unsigned char* hostname){
 
 
 
-#include "parse_tls_sni.c"   // CLAUDE: print_tls_sni()
-#include "web_socket.c"      // CLAUDE: web_socket_connect/send/close, the IDS's WebSocket to rulesrv.py
-#include "tcp_track.c"       // CLAUDE: TCP connection tracking; after web_socket.c, which it sends with
-#include "multi_thread.c"    // CLAUDE: the worker threads; after parse_tls_sni.c and tcp_track.c, whose handlers they call
-#include "sensor_stats.c"   // CLAUDE: loss accounting; after tcp_track.c and multi_thread.c, whose counters it reports
+#include "../../ids/src/parse_tls_sni.c" // CLAUDE: print_tls_sni(). ../../ids/src = shared with ids.c
+#include "../../ids/src/web_socket.c"    // CLAUDE: web_socket_connect/send/close, the IDS's WebSocket to rulesrv.py
+#include "web_socket_reconnect.c"        // CLAUDE: web_socket_send_or_reconnect(): brings a dead WebSocket back in the background; after web_socket.c
+#include "tcp_track.c"                   // CLAUDE: TCP connection tracking; after web_socket_reconnect.c, which it sends with
+#include "dns_tls_sni.c"                 // CLAUDE: the SNI of encrypted DNS (port 853); after web_socket_reconnect.c, which it sends with
+#include "../../ids/src/multi_thread.c"  // CLAUDE: the worker threads; after parse_tls_sni.c, tcp_track.c and dns_tls_sni.c, whose handlers they call
+#include "../../ids/src/sensor_stats.c"  // CLAUDE: loss accounting; after tcp_track.c and multi_thread.c, whose counters it reports
 
 // copies key then value (each with its 0x00) into key_pair_values, and their addresses into key_pair_pointers for json_builder()
 static inline void create_key_pair_value(unsigned char* key_pair_values, unsigned char* key_pair_pointers, unsigned char* key, unsigned char* value, long long* total_written_values, long long* total_written_pointers){
@@ -421,7 +423,10 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd, web_so
 					if (my_ntohs(tcp->source) == HTTPS_PORT || my_ntohs(tcp->dest) == HTTPS_PORT){
 						post_packet(&workers[HTTPS_WORKER], l4 + l4_len); // the https worker pulls the SNI out of the L7
 					}
-					// RTSP_PORT, DOH_PORT and SIP_OVER_TLS are encrypted too: no worker reads them yet
+					if (my_ntohs(tcp->dest) == DOH_PORT){ // CLAUDE: 853 = DNS over TLS. Only the client sends an SNI, so only packets going to 853
+						post_packet(&workers[DNS_TLS_WORKER], (unsigned char*)l3);
+					}
+					// RTSP_PORT and SIP_OVER_TLS are encrypted too: no worker reads them yet
 
 					add_flow(json_values, pointers_to_key_pair_values, &total_written_values, &total_written_pointers, l3, tcp->source, tcp->dest, "TCP", n); // n = every byte recvfrom() got for this packet, ethernet header included
 					break;   // 6
@@ -430,6 +435,9 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd, web_so
 					puts("UDP");
 					if (l2_len + l3_len + (long long)sizeof(struct udphdr) > n){ break; } // truncated UDP header
 					struct udphdr* udp = (struct udphdr*)l4;
+					if (my_ntohs(udp->dest) == DOH_PORT){ // CLAUDE: 853 over UDP = DNS over QUIC
+						post_packet(&workers[DNS_TLS_WORKER], (unsigned char*)l3);
+					}
 					// QUIC_PORT (443) is encrypted: no worker reads it yet
 					add_flow(json_values, pointers_to_key_pair_values, &total_written_values, &total_written_pointers, l3, udp->source, udp->dest, "UDP", n);
 					break;   // 17
@@ -478,7 +486,7 @@ static inline bool handle_packets(unsigned char* hostname, int socket_fd, web_so
 		off = json_builder("flows", (unsigned char**)pointers_to_key_pair_values + i, 12, body, off);
 	}
 	ss_stall_begin(); // CLAUDE: loss accounting: the capture thread reads nothing while this TLS write blocks
-	web_socket_send(ws, body, json_terminate(body, off)); // json_terminate() returns the JSON's length
+	web_socket_send_or_reconnect(ws, body, json_terminate(body, off)); // json_terminate() returns the JSON's length. CLAUDE: if the server is gone these flows are lost, and it reconnects in the background
 	ss_stall_end(SS_FLOW_SEND);
 	munmap(body, MAX_SIZE_HTTP_POST_REQUEST);
 
@@ -503,11 +511,13 @@ int main(){
 	web_socket* tracker_ws = malloc(sizeof(web_socket)); // CLAUDE: the tracker's own: its worker thread sends on it, and a web_socket isn't thread-safe
 	connect_to_ids_websocket(tracker_ws);
 	if (tcp_track_init(tracker_ws) != 0){ puts("tcp_track: no randomness for the hash seed"); return 1; } // CLAUDE: the tcp_track worker owns tracker_ws from here
-	start_all_workers(); // CLAUDE: one thread per entry in workers[], running for the life of the program; handle_packets() feeds them. After tcp_track_init, so its worker sees tracker_ws
+	web_socket* dns_tls_ws = malloc(sizeof(web_socket)); // CLAUDE: the dns_tls worker's own, for the same reason
+	connect_to_ids_websocket(dns_tls_ws);
+	dns_tls_init(dns_tls_ws);
+	start_all_workers(); // CLAUDE: one thread per entry in workers[], running for the life of the program; handle_packets() feeds them. After tcp_track_init and dns_tls_init, so their workers see their web_sockets
 	ss_start(socket_fd, (const char*)if_name, (const char*)hostname); // CLAUDE: loss accounting: {"sensor_stats":...} every SS_SECONDS on its own WebSocket
 	
 	while (true){
-		printf("Parsing Rulesets\n");
 		handle_packets(hostname, socket_fd, ws);
 	}
 } 

@@ -93,7 +93,7 @@ No other scenario gained a flag. The combined pcap gives exactly the same record
 The clock is the pcap's own timestamp rather than `time(NULL)`. That lets 2-hour scenarios run in milliseconds and keeps every timeout honest.
 
 ```
-cd ~/behemoth/ids && python3 -I src/test_tcp_terminations.py
+cd ~/behemoth/network_telemetry && python3 -I src/test_tcp_terminations.py
 ```
 
 All 49 per-scenario pcaps were replayed one at a time, and then `tcp_terminations_all.pcap` was replayed as a whole. In the combined pcap the scenarios overlap in time. It produced exactly the same 44 records and summary counts, so the failures are not caused by interference between connections. `make test-tcp` still passes.

@@ -32,6 +32,9 @@
 #include <unistd.h>         // close
 #include <netdb.h>          // getaddrinfo
 #include <sys/socket.h>
+#include <sys/time.h>       // struct timeval
+#include <netinet/in.h>     // IPPROTO_TCP
+#include <linux/tcp.h>      // TCP_USER_TIMEOUT. Not netinet/tcp.h: ids.c already includes this one, and they clash
 #include <openssl/ssl.h>
 #include <openssl/rand.h>   // RAND_bytes
 #include <openssl/sha.h>    // SHA1
@@ -40,6 +43,8 @@
 #ifndef WEB_SOCKET_PORT
 #define WEB_SOCKET_PORT "443"                                  // rulesrv.py's port; make test-ws overrides it
 #endif
+#define WEB_SOCKET_TIMEOUT_SECONDS 10                          // longest a connect, read or write blocks on a silent server
+#define WEB_SOCKET_DEAD_SECONDS 60                             // sent data unacknowledged this long: the connection is dead. Well over a network blip: TCP resends what a blip held up, giving up loses it
 #define WEB_SOCKET_CA_FILE "cert.pem"                          // rulesrv.py's cert: the only one trusted
 #define WEB_SOCKET_GUID "258EAFA5-E914-47DA-95CA-C5AB0DC85B11" // fixed by RFC 6455
 #define WEB_SOCKET_TEXT  0x1
@@ -115,8 +120,15 @@ static inline int web_socket_connect(web_socket* ws, unsigned char* host, unsign
 	if (getaddrinfo((char*)host, WEB_SOCKET_PORT, &hints, &res) != 0){ return -1; }
 	for (struct addrinfo* ai = res; ai; ai = ai->ai_next){ // try each address the name resolved to
 		ws->fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-		if (ws->fd >= 0 && connect(ws->fd, ai->ai_addr, ai->ai_addrlen) == 0){ break; }
-		if (ws->fd >= 0){ close(ws->fd); }
+		if (ws->fd < 0){ continue; }
+		// a server that vanishes without closing (power, a firewall) sends no error: without these a write blocks about 15 min, a handshake forever
+		struct timeval wait = { .tv_sec = WEB_SOCKET_TIMEOUT_SECONDS };
+		unsigned int unacked_ms = WEB_SOCKET_DEAD_SECONDS * 1000;
+		setsockopt(ws->fd, SOL_SOCKET, SO_SNDTIMEO, &wait, sizeof(wait)); // connect() too
+		setsockopt(ws->fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait));
+		setsockopt(ws->fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &unacked_ms, sizeof(unacked_ms));
+		if (connect(ws->fd, ai->ai_addr, ai->ai_addrlen) == 0){ break; }
+		close(ws->fd);
 		ws->fd = -1;
 	}
 	freeaddrinfo(res);

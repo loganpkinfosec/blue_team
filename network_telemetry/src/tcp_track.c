@@ -1,8 +1,8 @@
 /* ============================================================================
  * tcp_track.c  -  TCP connection tracking: one record per connection, one summary per scanner   (written by Claude)
  *
- * Import file: every function is static inline. #include it after web_socket.c
- * (it sends with web_socket_send) and before multi_thread.c (TCP_TRACK_WORKER
+ * Import file: every function is static inline. #include it after
+ * web_socket_reconnect.c (it sends with web_socket_send_or_reconnect) and before multi_thread.c (TCP_TRACK_WORKER
  * calls its handlers); don't compile it on its own.
  *
  *     tcp_track_init(ws);                                               // once, in main(), before start_all_workers(). 0, or -1: no hash seed
@@ -258,8 +258,8 @@ static inline void tt_set_state(uint32_t i, int state, int outcome){
 static inline void tt_send(tt_batch* b){
 	if (!b->len){ return; }
 	memcpy(b->buf + b->len, "]}", 2);
-	if (web_socket_send(tt_ws, (unsigned char*)b->buf, b->len + 2) == 0){ TT_STAT(messages_sent, 1); }
-	else { // nothing retries yet (Phase 2): count what this batch held, so the loss shows up in sensor_stats
+	if (web_socket_send_or_reconnect(tt_ws, (unsigned char*)b->buf, b->len + 2) == 0){ TT_STAT(messages_sent, 1); }
+	else { // the socket reconnects by itself, but nothing resends the batch yet (Phase 2): count what this batch held, so the loss shows up in sensor_stats
 		TT_STAT(send_failures, 1);
 		if (b == &tt_conns){ TT_STAT(records_lost, b->records); } else { TT_STAT(summaries_lost, b->records); }
 	}

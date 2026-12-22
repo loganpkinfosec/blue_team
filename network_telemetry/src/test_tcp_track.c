@@ -11,7 +11,7 @@
 typedef struct web_socket { int unused; } web_socket;
 static char sent[1 << 20]; // every message tcp_track.c sent, one per line
 static size_t sent_len;
-static int web_socket_send(web_socket* ws, unsigned char* json, size_t len){
+static int web_socket_send_or_reconnect(web_socket* ws, unsigned char* json, size_t len){
 	(void)ws;
 	if (sent_len + len + 2 > sizeof(sent)){ exit(2); }
 	memcpy(sent + sent_len, json, len);

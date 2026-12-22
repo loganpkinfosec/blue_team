@@ -24,7 +24,7 @@ static uint32_t replay_now;
 
 #define TT_MAX_CONNS (1u << 12)
 typedef struct web_socket { int unused; } web_socket;
-static int web_socket_send(web_socket* ws, unsigned char* json, size_t len){
+static int web_socket_send_or_reconnect(web_socket* ws, unsigned char* json, size_t len){
 	(void)ws;
 	fwrite(json, 1, len, stdout);
 	fputc('\n', stdout);

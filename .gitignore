@@ -9,6 +9,7 @@ ids/ids
 ids/test_web_socket
 ids/ahocorasick-c/ahocorasick
 linux_edr/build/
+network_telemetry/build/
 
 # Python / editor junk
 __pycache__/

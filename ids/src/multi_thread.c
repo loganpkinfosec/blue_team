@@ -31,7 +31,7 @@
  *   2. add a name to the enum and a line to workers[]
  *   3. in ids.c, post the packets it wants:  post_packet(&workers[DNS_WORKER], l7);
  * A worker whose handler only one program includes goes inside that file's include
- * guard, as TCP_TRACK_WORKER does: network_telemtry_injestor.c has it, ids.c doesn't.
+ * guard, as TCP_TRACK_WORKER and DNS_TLS_WORKER do: network_telemtry_injestor.c has them, ids.c doesn't.
  * A worker that has to act on time, not only on packets (timeouts, batches), also
  * sets .tick: its thread calls it after each packet and once a second when none come.
  *
@@ -79,6 +79,9 @@ enum {
 #ifdef TCP_TRACK_C // only where tcp_track.c is included: network_telemtry_injestor.c
 	TCP_TRACK_WORKER,
 #endif
+#ifdef DNS_TLS_SNI_C // only where dns_tls_sni.c is included: network_telemtry_injestor.c
+	DNS_TLS_WORKER,
+#endif
 	// DNS_WORKER,
 	NUMBER_OF_WORKERS // keep last: counts the entries above
 };
@@ -87,6 +90,9 @@ static worker workers[NUMBER_OF_WORKERS] = {
 	[HTTPS_WORKER] = { .name = "https", .handle = track_tls_snis_and_clear_text_http_domains },
 #ifdef TCP_TRACK_C
 	[TCP_TRACK_WORKER] = { .name = "tcp_track", .handle = tcp_track_worker_packet, .tick = tcp_track_worker_tick },
+#endif
+#ifdef DNS_TLS_SNI_C
+	[DNS_TLS_WORKER] = { .name = "dns_tls", .handle = dns_tls_worker_packet },
 #endif
 	// [DNS_WORKER]    = { .name = "dns",       .handle = print_dns_queries },
 };
